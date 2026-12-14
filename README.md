@@ -2,6 +2,8 @@
 
 Formulario para recibir boletas de compras de una compañía de Bomberos. El sitio se publica en GitHub Pages y la recepción funciona en Google Apps Script, con respaldo en una carpeta privada de Google Drive y aviso por correo al tesorero.
 
+**Formulario publicado:** [Enviar una boleta a Tesorería](https://visor0001.github.io/boletas-bomberos/).
+
 ## Qué recibe
 
 - Nombre completo.

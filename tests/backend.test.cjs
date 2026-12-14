@@ -68,6 +68,14 @@ test('el resumen mensual suma solo respaldos completos y ordena por mes',()=>{
  const result=context.monthlyTotals_([Array(16),row('2026-12-01',15990,'Listo'),row('2026-11-02',1000,'Listo'),row('2026-12-03',500,'Listo'),row('2026-12-05',300,'Error')]);
  assert.deepEqual(JSON.parse(JSON.stringify(result)),[['2026-11',1000,1],['2026-12',16490,2]]);
 });
+
+test('las fechas que Sheets convierte en Date conservan el mes y el formato del aviso',()=>{
+ const {context,state}=runtime();
+ const row=Array(16).fill('');row[4]=new Date('2026-12-13T03:00:00Z');row[6]=1000;row[12]='Listo';row[13]='Pendiente';
+ assert.deepEqual(JSON.parse(JSON.stringify(context.monthlyTotals_([Array(16),row]))),[['2026-12',1000,1]]);
+ context.notify_(row,{recipient:'tesoreria@example.invalid',companyName:'Bomberos'});
+ assert.match(state.mail[0].body,/Fecha de compra: 2026-12-13/);
+});
 test('una recepción completa guarda un original y un PDF y avisa únicamente a Tesorería',()=>{
  const {context,state}=runtime();const result=context.enviarBoleta(fixture());
  assert.equal(result.ok,true);assert.match(result.receiptId,/^B-\d{8}-[A-F0-9]{8}$/);

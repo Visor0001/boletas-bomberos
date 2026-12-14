@@ -219,11 +219,12 @@ function folder_(parent, name) {const found = parent.getFoldersByName(name); ret
 function saveRow_(sheet, index, row) {sheet.getRange(index, 1, 1, APP.headers.length).setValues([row]); SpreadsheetApp.flush();}
 function result_(row, repeated) {return {ok: true, receiptId: row[1], alreadyReceived: repeated, notificationPending: row[13] !== 'Enviado'};}
 function pesos_(amount) {return '$' + String(amount).replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ' CLP';}
+function purchaseDateText_(value) {return value instanceof Date ? Utilities.formatDate(value, APP.timezone, 'yyyy-MM-dd') : String(value);}
 
 function monthlyTotals_(rows) {
   const months = {};
   rows.slice(1).filter(row => row[12] === 'Listo').forEach(row => {
-    const month = String(row[4]).slice(0, 7);
+    const month = purchaseDateText_(row[4]).slice(0, 7);
     if (!months[month]) months[month] = [month, 0, 0];
     months[month][1] += Number(row[6]);
     months[month][2] += 1;
@@ -271,7 +272,7 @@ function notify_(row, settings) {
   if (row[13] === 'Enviado') return;
   if (MailApp.getRemainingDailyQuota() < 1) throw new Error('Sin cuota de avisos.');
   const text = ['Se recibió una boleta para revisión.', '', 'Comprobante: ' + row[1],
-    'Nombre: ' + String(row[3]).replace(/^'/, ''), 'Fecha de compra: ' + row[4],
+    'Nombre: ' + String(row[3]).replace(/^'/, ''), 'Fecha de compra: ' + purchaseDateText_(row[4]),
     'Número de boleta: ' + String(row[5]).replace(/^'/, ''), 'Monto: ' + pesos_(row[6]),
     'Concepto: ' + (String(row[7] || '').replace(/^'/, '') || 'Sin observaciones'), '', 'Resumen PDF: ' + row[9],
     'Archivo original: ' + row[8], 'Carpeta: ' + row[10], '', 'Este aviso confirma la recepción, no la aprobación del gasto.'].join('\n');

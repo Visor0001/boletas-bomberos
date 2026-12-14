@@ -56,7 +56,8 @@ function prepararTesoreria() {
       }
       properties.setProperty('REGISTRY_ID', book.getId());
     }
-    book.setSpreadsheetTimeZone(APP.timezone).setSpreadsheetLocale('es_CL');
+    book.setSpreadsheetTimeZone(APP.timezone);
+    book.setSpreadsheetLocale('es_CL');
     let sheet = book.getSheetByName('Boletas');
     if (!sheet) sheet = book.getSheets()[0].setName('Boletas');
     if (sheet.getLastRow() === 0) {

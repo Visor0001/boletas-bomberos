@@ -108,3 +108,20 @@ test('la preparación pública no puede ejecutarse con una sesión anónima',()=
  const {context}=runtime();context.Session={getActiveUser:()=>({getEmail:()=>''}),getEffectiveUser:()=>({getEmail:()=> 'tesoreria@example.invalid'})};
  assert.throws(()=>context.prepararTesoreria(),/solo puede ejecutarla/);
 });
+
+test('la preparación reutiliza la planilla con setters de Google sin valor de retorno',()=>{
+ const {context}=runtime();const configured={};let released=0;
+ const email=()=>({getEmail:()=> 'tesoreria@example.invalid'});
+ context.Session={getActiveUser:email,getEffectiveUser:email};
+ context.LockService={getScriptLock:()=>({waitLock(){},releaseLock(){released++;}})};
+ const sheet={getLastRow:()=>1,getDataRange:()=>({getValues:()=>[Array(16)]})};
+ const summary={getLastRow:()=>5};
+ const book={setSpreadsheetTimeZone(value){configured.timezone=value;return null;},
+   setSpreadsheetLocale(value){configured.locale=value;return null;},
+   getSheetByName:name=>name==='Boletas'?sheet:summary,getUrl:()=> 'https://sheets.example.invalid/registry'};
+ context.SpreadsheetApp={openById:()=>book};
+ context.ScriptApp={getProjectTriggers:()=>[{getHandlerFunction:()=> 'reenviarAvisosPendientes_'}]};
+ const result=context.prepararTesoreria();
+ assert.equal(result.registryUrl,'https://sheets.example.invalid/registry');
+ assert.deepEqual(configured,{timezone:'America/Santiago',locale:'es_CL'});assert.equal(released,1);
+});

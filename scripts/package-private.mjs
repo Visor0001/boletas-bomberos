@@ -1,0 +1,10 @@
+import {readFile,writeFile,mkdir} from 'node:fs/promises';
+import {fileURLToPath} from 'node:url';
+const root=fileURLToPath(new URL('../',import.meta.url));
+const config=JSON.parse(await readFile(root+'.local/setup.private.json','utf8'));
+let code=await readFile(root+'apps-script/Code.gs','utf8');
+code=code.replace("folderId: ''",'folderId: '+JSON.stringify(config.folderId)).replace("recipient: ''",'recipient: '+JSON.stringify(config.recipient));
+await mkdir(root+'.local/google-apps-script',{recursive:true});
+await writeFile(root+'.local/google-apps-script/Codigo.gs',code,'utf8');
+for(const path of ['Index.html','appsscript.json'])await writeFile(root+'.local/google-apps-script/'+path,await readFile(root+'apps-script/'+path));
+console.log('Copia privada de Google preparada en .local/google-apps-script/. No subir esta carpeta a GitHub.');

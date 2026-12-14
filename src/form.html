@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <base target="_top">
+  <title>Enviar boleta · Tesorería de Bomberos</title>
+  <style>/* STYLES */</style>
+</head>
+<body class="<?= embed ? 'embedded' : '' ?>" data-ready="<?= isReady ?>">
+  <header class="topbar"><div class="brand"><span class="brand-mark" aria-hidden="true">B</span><span><strong>Tesorería</strong><small><?= companyName ?></small></span></div><span class="tag">Rendición de gastos</span></header>
+  <main class="layout">
+    <section class="introduction">
+      <span class="eyebrow">RESPALDO DE COMPRAS</span>
+      <h1>Tu boleta,<br>en orden.</h1>
+      <p>Envía el respaldo de tu compra a Tesorería. Ten a mano el número, la fecha y una foto donde se lea la boleta completa.</p>
+      <div class="process"><div><span class="process-icon" aria-hidden="true">✓</span><span><strong>Un envío, un comprobante</strong><small>Recibirás un código al terminar.</small></span></div><div><span class="process-icon" aria-hidden="true">▤</span><span><strong>Respaldo para Tesorería</strong><small>Original y ficha PDF, ordenados por mes.</small></span></div></div>
+      <p class="privacy">Tus datos y la boleta se guardan en el archivo de Tesorería. Las boletas no se muestran en esta página.</p>
+    </section>
+    <section class="form-card" aria-labelledby="form-title">
+      <div id="form-view">
+        <div class="card-heading"><span class="eyebrow">NUEVO ENVÍO</span><h2 id="form-title">Enviar una boleta</h2><p>Todos los campos son obligatorios, salvo el concepto.</p></div>
+        <div id="setup-notice" class="notice" hidden>El formulario todavía no está habilitado. Tesorería debe terminar la conexión antes de recibir envíos.</div>
+        <form id="receipt-form">
+          <input type="hidden" name="requestId" id="requestId">
+          <div class="honeypot" aria-hidden="true"><label for="website">Dejar vacío</label><input name="website" id="website" tabindex="-1" autocomplete="off"></div>
+          <div class="field"><label for="fullName">Nombre completo</label><input id="fullName" name="fullName" autocomplete="name" minlength="5" maxlength="140" placeholder="Nombre y apellidos" required></div>
+          <div class="field-pair"><div class="field"><label for="purchaseDate">Fecha de compra</label><input type="date" id="purchaseDate" name="purchaseDate" min="2000-01-01" required></div><div class="field"><label for="receiptNumber">Número de boleta</label><input id="receiptNumber" name="receiptNumber" maxlength="60" placeholder="Ej. 0012345" required></div></div>
+          <div class="field"><label for="amount">Monto total <span class="label-note">Pesos chilenos</span></label><div class="money-input"><span aria-hidden="true">$</span><input type="number" id="amount" name="amount" inputmode="numeric" min="1" max="1000000000" step="1" placeholder="Ej. 15990" required></div><small class="hint" id="amount-help">Escribe el total de la boleta, sin puntos ni decimales.</small></div>
+          <div class="field"><label for="receiptFile">Imagen de la boleta</label><label class="upload-zone" for="receiptFile" id="upload-zone"><svg aria-hidden="true" viewBox="0 0 32 32" fill="none"><path d="M6 9h6l2-3h5l2 3h5v16H6V9Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="16" cy="17" r="5" stroke="currentColor" stroke-width="1.6"/></svg><strong id="upload-title">Elige una foto o un archivo</strong><span>JPG, PNG o PDF · Máximo 10 MB</span><input type="file" id="receiptFile" name="receiptFile" accept="image/jpeg,image/png,application/pdf" aria-describedby="file-help" required></label><div id="file-preview" class="file-preview" hidden><img id="preview-image" alt="Vista previa de la boleta" hidden><div><strong id="file-name"></strong><small id="file-size"></small></div><button type="button" id="remove-file" class="text-button">Cambiar archivo</button></div><small class="hint" id="file-help">Incluye la boleta completa y comprueba que se lean el número, la fecha y el monto.</small></div>
+          <div class="field"><label for="description">Concepto o detalle <span class="label-note">Opcional</span></label><textarea id="description" name="description" rows="2" maxlength="500" placeholder="¿Qué se compró o para qué actividad?"></textarea></div>
+          <div id="form-error" class="error" role="alert" hidden></div>
+          <button class="submit-button" type="submit" id="submit-button"><span id="submit-label">Enviar a Tesorería</span><span class="spinner" id="spinner" hidden aria-hidden="true"></span></button>
+          <p id="upload-status" class="upload-status" role="status" aria-live="polite"></p>
+          <p class="form-footnote">El comprobante confirma la recepción de la boleta. Tesorería revisará el gasto después.</p>
+        </form>
+      </div>
+      <div id="success-view" class="success-view" hidden tabindex="-1"><span class="success-check" aria-hidden="true">✓</span><span class="eyebrow">ENVÍO RECIBIDO</span><h2>Tu boleta quedó guardada.</h2><p>Conserva este código para consultar el envío con Tesorería.</p><div class="receipt-code" id="receipt-code"></div><p id="success-detail"></p><button type="button" class="submit-button" id="another-receipt">Enviar otra boleta</button></div>
+    </section>
+  </main>
+  <footer>Archivo de boletas · Tesorería de Bomberos</footer>
+  <script>/* SCRIPT */</script>
+</body>
+</html>

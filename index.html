@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#9e2434">
+  <meta name="description" content="Envía el respaldo de tu compra a Tesorería de Bomberos.">
+  <title>Boletas · Tesorería de Bomberos</title>
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="portal.css">
+</head>
+<body>
+  <header class="topbar"><div class="brand"><span class="mark" aria-hidden="true">B</span><span><strong>Tesorería</strong><small id="company-name">Compañía de Bomberos</small></span></div><span class="tag">Rendición de gastos</span></header>
+  <main>
+    <div id="not-ready" class="not-ready" hidden><span class="eyebrow">RECEPCIÓN DE BOLETAS</span><h1>Estamos preparando<br>la recepción de boletas.</h1><p>Tesorería debe terminar la conexión de Google antes de habilitar los envíos.</p><p class="secondary">El formulario solicitará tu nombre completo, fecha, número de boleta, monto y una foto del respaldo.</p></div>
+    <section id="form-container" hidden aria-label="Formulario de recepción de boletas"><iframe id="receipt-frame" title="Enviar una boleta a Tesorería" referrerpolicy="no-referrer"></iframe><p class="fallback">Si el formulario no aparece, <a id="direct-form" target="_blank" rel="noopener noreferrer">ábrelo en una nueva pestaña</a>.</p></section>
+    <noscript>Activa JavaScript para abrir el formulario de boletas.</noscript>
+  </main>
+  <script src="config.js"></script>
+  <script src="portal.js"></script>
+</body>
+</html>

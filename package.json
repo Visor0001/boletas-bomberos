@@ -1,0 +1,11 @@
+{
+  "name": "boletas-bomberos",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Recepción de boletas de una compañía de Bomberos, con respaldo privado en Google Drive y aviso a Tesorería.",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test tests/*.test.cjs",
+    "check": "node scripts/check.mjs"
+  }
+}

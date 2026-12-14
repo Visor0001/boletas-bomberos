@@ -1,0 +1,10 @@
+import {readFile, writeFile, mkdir} from 'node:fs/promises';
+import {fileURLToPath} from 'node:url';
+const root = fileURLToPath(new URL('../', import.meta.url));
+const [html, css, js] = await Promise.all(['src/form.html','src/form.css','src/form.js'].map(path=>readFile(root+path,'utf8')));
+const bundled = html.replace('/* STYLES */',()=>css).replace('/* SCRIPT */',()=>js);
+await writeFile(root+'apps-script/Index.html',bundled,'utf8');
+await mkdir(root+'.local',{recursive:true});
+const preview = bundled.replace(/<\?= embed \? 'embedded' : '' \?>/g,'').replace(/<\?= isReady \?>/g,'false').replace(/<\?= companyName \?>/g,'Compañía de Bomberos');
+await writeFile(root+'.local/formulario-vista-previa.html',preview,'utf8');
+console.log('Generado apps-script/Index.html y vista previa local.');

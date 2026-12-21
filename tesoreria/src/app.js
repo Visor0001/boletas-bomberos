@@ -1,7 +1,7 @@
 {
   'use strict';
   const N = Nucleo, $ = s => document.querySelector(s), vista = $('#vista'), dlg = $('#dlg');
-  const API = (window.TESORERIA || {}).apiUrl || '', demo = API ? null : Demo.crear();
+  const API = (window.TESORERIA || {}).apiUrl || '', PUB = !API && !window.DATOS_INICIALES && !/[?&]demo\b/.test(location.search) && window.CUENTAS || null, demo = API || PUB ? null : Demo.crear();
   const e = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   const S = {pub: null, anio: '', cuenta: null, admin: null, tab: 'inicio', foto: null, solicitud: '', lista: null, voluntario: '', imp: null, filtro: {q: '', tipo: '', estado: '', mes: ''}, anioCuotas: '', periodo: ''};
   const guardado = {get: k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } }, set: (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch { /* sin almacenamiento */ } }};
@@ -9,6 +9,8 @@
 
   async function pedir(op, datos = {}) {
     let r;
+    // Página pública sin servidor: solo existen las cuentas, nada de personas.
+    if (PUB) { if (op === 'publico') return PUB; throw new Error('Esta página solo muestra las cuentas de la compañía.'); }
     if (demo) r = demo.atender({op, ...datos});
     else {
       try { r = await (await fetch(API, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify({op, ...datos})})).json(); }
@@ -35,10 +37,10 @@
     ['Subir archivos', 'subir', {t: 'subir'}], ['Rendición', 'rend', {t: 'rendicion'}], ['Ajustes', 'ajuste', [['Datos de la compañía', 'casa', {t: 'ajustes'}], ['Actividades', 'cal', {t: 'actividades'}], ['Conceptos', 'etiq', {t: 'conceptos'}], ['Historial de cambios', 'reloj', {t: 'historial'}]]]];
   const datos = o => o.t ? `data-a="tab" data-v="${o.t}"` : o.h ? `data-a="ir" data-v="${o.h}"` : `data-a="${o.a}" data-v="${o.v || ''}"`;
   function pintarMenu() {
-    const r = ruta(), m = S.token ? MENU.concat([[S.admin?.rol || 'Tesorería', 'persona', [['Ver como voluntario', 'ojo', {h: '#voluntarios'}], ['Ver cuentas públicas', 'graf', {h: '#cuentas'}], ['Salir', 'salir', {a: 'salir-admin'}]]]]) : [['Voluntarios', 'gente', {h: '#voluntarios'}], ['Cuentas', 'graf', {h: '#cuentas'}], ['Administrar', 'ajuste', {h: '#administrar'}]];
+    const r = ruta(), m = PUB ? [['Cuentas', 'graf', {h: '#cuentas'}], ['Ver demostración', 'ojo', {a: 'demostracion'}]] : S.token ? MENU.concat([[S.admin?.rol || 'Tesorería', 'persona', [['Ver como voluntario', 'ojo', {h: '#voluntarios'}], ['Ver cuentas públicas', 'graf', {h: '#cuentas'}], ['Salir', 'salir', {a: 'salir-admin'}]]]]) : [['Voluntarios', 'gente', {h: '#voluntarios'}], ['Cuentas', 'graf', {h: '#cuentas'}], ['Administrar', 'ajuste', {h: '#administrar'}]];
     const act = o => o.t ? r === 'admin' && S.tab === o.t : o.h ? r === ({'#voluntarios': 'cuenta', '#cuentas': 'cuentas', '#administrar': 'admin'})[o.h] : false;
     $('#menu').innerHTML = m.map(([t, i, o], k) => Array.isArray(o) ? `<div class="mi${k === m.length - 1 && S.token ? ' yo' : ''}"><button type="button" data-a="menu" aria-expanded="false" ${o.some(x => act(x[2])) ? 'class="act"' : ''}>${ico(i)}${e(t)}<i class="fl"></i></button><div class="sub">${o.map(x => `<button type="button" ${datos(x[2])}>${ico(x[1])}${e(x[0])}</button>`).join('')}</div></div>` : `<button type="button" ${datos(o)} ${act(o) ? 'class="act" aria-current="page"' : ''}>${ico(i)}${e(t)}</button>`).join('');
-    const b = $('#demo'); if (demo) { const real = demo.modo() === 'real'; b.hidden = false; b.innerHTML = real ? `${demo.hayNuevos() ? '<span><b>Hay una carga más completa preparada por Claude.</b> Aquí hiciste cambios propios: si la usas, se reemplazan. <button type="button" class="enlace" data-a="usar-nuevos">Usar la nueva</button></span>' : ''}<span><b>Datos reales en este navegador.</b> Todavía no los ven los voluntarios: falta conectar Google.${demo.sinEspacio() ? ' <b>No queda espacio: descarga un respaldo.</b>' : ''} Clave: <b>tesorero-demo</b></span><span class="fila"><button type="button" class="enlace" data-a="respaldo">Descargar respaldo</button><label class="enlace">Restaurar<input type="file" id="restaurar" accept=".json" hidden></label></span>` : `<span>Demostración con nombres y datos ficticios. Clave de administrador: <b>tesorero-demo</b></span><button type="button" data-a="reiniciar" class="enlace">Reiniciar datos</button>`; }
+    const b = $('#demo'); if (PUB) { b.hidden = false; b.innerHTML = '<span><b>Cuentas reales de la compañía.</b> Salen de las cajas mensuales y pueden cambiar si Tesorería las corrige. No se publican nombres ni deudas de personas.</span>'; } if (demo) { const real = demo.modo() === 'real'; b.hidden = false; b.innerHTML = real ? `${demo.hayNuevos() ? '<span><b>Hay una carga más completa preparada por Claude.</b> Aquí hiciste cambios propios: si la usas, se reemplazan. <button type="button" class="enlace" data-a="usar-nuevos">Usar la nueva</button></span>' : ''}<span><b>Datos reales en este navegador.</b> Todavía no los ven los voluntarios: falta conectar Google.${demo.sinEspacio() ? ' <b>No queda espacio: descarga un respaldo.</b>' : ''} Clave: <b>tesorero-demo</b></span><span class="fila"><button type="button" class="enlace" data-a="respaldo">Descargar respaldo</button><label class="enlace">Restaurar<input type="file" id="restaurar" accept=".json" hidden></label></span>` : `<span>Demostración con nombres y datos ficticios. Clave de administrador: <b>tesorero-demo</b></span><button type="button" data-a="reiniciar" class="enlace">Reiniciar datos</button>${window.CUENTAS ? '<button type="button" data-a="cuentas-reales" class="enlace">Ver las cuentas reales</button>' : ''}`; }
   }
   const cerrarMenus = () => { document.querySelectorAll('.mi.ab').forEach(x => { x.classList.remove('ab'); x.firstElementChild.setAttribute('aria-expanded', 'false'); }); };
 
@@ -48,6 +50,8 @@
     const p = S.pub, a = p.anios.find(x => x.anio === S.anio) || p.anios.find(x => x.anio === p.ultimo.slice(0, 4)) || p.anios[0], res = a.ingresos - a.egresos;
     S.anio = a.anio; S.serie = serie(a.meses, N.MESES.map((m, i) => `${a.anio}-${String(i + 1).padStart(2, '0')}`));
     const barras = (tipo, c) => { const l = a.conceptos.filter(x => x.tipo === tipo), mx = Math.max(1, ...a.conceptos.map(x => x.total)); return l.length ? `<div class="hb">${l.map(x => `<div><span>${e(x.nombre)}</span><b>${N.pesos(x.total)}</b><i style="width:${x.total / mx * 100}%;background:var(--${c})"></i></div>`).join('')}</div>` : '<p>Sin movimientos.</p>'; };
+    // Los gastos cargados desde planillas no traen foto; la columna aparece cuando ya hay boletas digitales.
+    const foto = a.gastos.some(g => g.respaldo);
     const cu = N.MESES.map((m, i) => ({m, d: p.cuotas.find(c => c.mes === `${a.anio}-${String(i + 1).padStart(2, '0')}`)}));
     return `<section class="portada"><div class="campo"><h1>En caja hay</h1><div class="num">${N.pesos(p.saldo)}</div><p>${corte(p)}: ${N.pesos(p.banco)} en el banco y ${N.pesos(p.efectivo)} en efectivo.${p.faltan ? ` Falta incorporar ${N.plural(p.faltan, 'mes', 'meses')}.` : ''}</p></div>
       <div class="graf"><div class="fila entre"><h2>${!a.ingresos && !a.egresos ? `${e(a.anio)}: todavía no hay movimientos cargados` : ''}${!a.ingresos && !a.egresos ? '<span hidden>' : '<span>'}${e(a.anio)}: ${res >= 0 ? 'entró' : 'salió'} ${N.pesos(Math.abs(res))} más de lo que ${res >= 0 ? 'salió' : 'entró'}</span></h2><div class="seg" role="group" aria-label="Año">${p.anios.map(x => `<button type="button" data-a="anio" data-v="${e(x.anio)}" aria-pressed="${x === a}">${e(x.anio)}</button>`).join('')}</div></div>
@@ -55,7 +59,7 @@
     <section class="banda sua"><div class="in dos"><div><h2>De dónde entró</h2>${barras('Ingreso', 'entra')}</div><div><h2>En qué se gastó</h2>${barras('Egreso', 'sale')}</div></div></section>
     <section class="banda"><div class="in pila"><h2>Resultado de cada actividad</h2>${a.actividades.length ? `<table><thead><tr><th>Actividad</th><th class="n">Ingresos</th><th class="n">Egresos</th><th class="n">Resultado</th></tr></thead><tbody>${a.actividades.map(x => `<tr><td><b>${e(x.nombre)}</b></td><td class="n">${N.pesos(x.ingresos)}</td><td class="n">${N.pesos(x.egresos)}</td><td class="n ${x.ingresos >= x.egresos ? 'pos' : 'neg'}">${N.pesos(x.ingresos - x.egresos)}</td></tr>`).join('')}</tbody></table>` : '<p>Sin actividades este año.</p>'}</div></section>
     <section class="banda sua"><div class="in dos"><div><h2>${p.alDia} de ${p.obligados} voluntarios tienen sus cuotas al día</h2><p>Porcentaje de cuotas pagadas por mes en ${e(a.anio)}. Solo totales, sin nombres.</p><div class="col12">${cu.map(({m, d}) => { const q = d && d.total ? Math.round(d.pagadas / d.total * 100) : null; return `<div>${q === null ? '' : q + '%'}<i style="height:${q === null ? 0 : q}%"></i>${m.slice(0, 3)}</div>`; }).join('')}</div></div>
-      <div><h2>Gastos más grandes de ${e(a.anio)}</h2><table style="margin-top:14px"><thead><tr><th>Gasto</th><th>Respaldo</th><th class="n">Monto</th></tr></thead><tbody>${a.gastos.map(g => `<tr><td>${e(g.concepto)}<br><small>${e([g.actividad, N.fechaTexto(g.fecha)].filter(Boolean).join(' · '))}</small></td><td>${g.respaldo ? '<span class="eti ok">Con foto</span>' : '<span class="eti ma">Sin foto</span>'}</td><td class="n">${N.pesos(g.monto)}</td></tr>`).join('') || '<tr><td>Sin gastos</td><td></td><td></td></tr>'}</tbody></table></div></div></section>`;
+      <div><h2>Gastos más grandes de ${e(a.anio)}</h2><table style="margin-top:14px"><thead><tr><th>Gasto</th>${foto ? '<th>Respaldo</th>' : ''}<th class="n">Monto</th></tr></thead><tbody>${a.gastos.map(g => `<tr><td>${e(g.concepto)}<br><small>${e([g.actividad, N.fechaTexto(g.fecha)].filter(Boolean).join(' · '))}</small></td>${foto ? `<td>${g.respaldo ? '<span class="eti ok">Con foto</span>' : '<span class="eti ma">Sin foto</span>'}</td>` : ''}<td class="n">${N.pesos(g.monto)}</td></tr>`).join('') || '<tr><td>Sin gastos</td><td></td><td></td></tr>'}</tbody></table></div></div></section>`;
   }
   function dibujar() {
     const svg = $('#graf'); if (!svg || !S.serie) return;
@@ -404,7 +408,7 @@
   }
 
   // ---------- Navegación y eventos ----------
-  const ruta = () => ({'#cuentas': 'cuentas', '#administrar': 'admin'}[location.hash] || 'cuenta');
+  const ruta = () => PUB ? 'cuentas' : ({'#cuentas': 'cuentas', '#administrar': 'admin'}[location.hash] || 'cuenta');
   function listo() { pintarMenu(); ro.disconnect(); if ($('#graf')) { dibujar(); ro.observe($('#graf')); } }
   async function pintar() {
     const r = ruta(); document.body.classList.remove('mab');
@@ -417,7 +421,7 @@
     } catch (x) { if (r === 'admin' && !S.token) vista.innerHTML = verAdmin(); else vista.innerHTML = `<div class="espera pila"><p>${e(x.message)}</p><div><button type="button" class="btn" data-a="recargar">Reintentar</button></div></div>`; }
   }
   const acciones = {
-    cerrar: () => dlg.close(), recargar: pintar, reiniciar: () => { demo.reiniciar(); S.token = S.voluntario = ''; S.admin = S.cuenta = S.imp = null; guardado.set('tesoreria-voluntario', ''); avisar('Datos de ejemplo reiniciados.'); pintar(); },
+    cerrar: () => dlg.close(), recargar: pintar, demostracion: () => { location.href = '?demo#voluntarios'; }, 'cuentas-reales': () => { location.href = location.pathname; }, reiniciar: () => { demo.reiniciar(); S.token = S.voluntario = ''; S.admin = S.cuenta = S.imp = null; guardado.set('tesoreria-voluntario', ''); avisar('Datos de ejemplo reiniciados.'); pintar(); },
     anio: v => { S.anio = v; vista.innerHTML = verCuentas(); listo(); }, 'anio-cuotas': v => { S.anioCuotas = v; vista.innerHTML = verAdmin(); }, tab: v => { if (dlg.open) dlg.close(); if (v === 'persona') S.persona = ''; S.tab = v; S.docs = v === 'subir' ? S.docs : null; document.body.classList.remove('mab'); if (ruta() !== 'admin') { location.hash = '#administrar'; return; } vista.innerHTML = verAdmin(); listo(); scrollTo(0, 0); },
     menu: (v, b) => { const p = b.parentElement, ab = p.classList.contains('ab'); cerrarMenus(); $('#menu').classList.remove('no'); if (!ab) { p.classList.add('ab'); b.setAttribute('aria-expanded', 'true'); } }, hamb: () => document.body.classList.toggle('mab'), ir: v => { document.body.classList.remove('mab'); location.hash === v ? pintar() : location.hash = v; },
     pil: (v, b) => { S[b.dataset.g] = v; vista.innerHTML = verAdmin(); }, 'persona-ver': verPersona, 'editar-persona': v => { if (dlg.open) dlg.close(); S.persona = v; S.tab = 'persona'; vista.innerHTML = verAdmin(); listo(); scrollTo(0, 0); }, 'cuerpo-estado': async v => { await pedir('cuerpoEstado', {token: S.token, id: v}); await pintar(); },

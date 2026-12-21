@@ -4,3 +4,6 @@ node_modules/
 .clasprc.json
 *.zip
 *.log
+respaldo*.json
+src/datos.js
+tesoreria/src/datos.js

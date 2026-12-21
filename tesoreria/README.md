@@ -21,7 +21,20 @@ Mientras `apiUrl` esté vacío en `config.js`, la página funciona como **demost
 - El mes en curso no cuenta como atraso. La alerta de reglamento se activa con la cantidad de meses terminados e impagos indicada en Ajustes (inicialmente 3).
 - Una boleta con el mismo número y monto que otra se marca como posible repetida. No se rechaza sola.
 - Las cenas y talonarios se asignan como **cobros** a cada persona y admiten abonos.
-- **Subir Excel** reconoce las columnas por su título, muestra todo antes de guardar, deja sin marcar lo que ya existe y permite deshacer la carga completa. Acepta `.xlsx` y `.csv`.
+- **Subir archivos** acepta muchos a la vez y reconoce cada uno por su contenido, sin importar el nombre:
+
+  | Archivo | Qué hace |
+  | --- | --- |
+  | Caja mensual (`Rendición Mensual`) | Carga ingresos y egresos del mes y compara los totales con los de la planilla. |
+  | Estados financieros | Lee `Carga de datos`, las cuotas, los gastos del Cuerpo y el saldo informado. Si un mes ya está en su caja mensual, manda la caja. |
+  | Cuotas sociales | Actualiza personas, cargos y meses pagados. `N/A` significa que no corresponde cobrar. |
+  | Bonos de Cooperación (PDF) | Lee folios, pagos y colores: una celda roja es deuda. |
+  | Cena, polerón u otra lista con nombre y pago | Registra quién pagó. Si trae estado, `Deudor` es deuda y `Cancelado` o `Pagado` es pago. |
+  | Resumen de bingo | Guarda el resultado de la actividad, sin sumarlo otra vez al saldo. |
+  | Gastos por cobrar al Cuerpo | Mantiene la lista de lo que falta recibir. |
+
+- Volver a subir un archivo solo agrega lo nuevo. El inicio avisa qué meses faltan.
+- El Excel mensual que se descarga trae primero la «Rendición Mensual» con el formato de la compañía, y el sistema puede volver a leerlo.
 - Nada se borra: los errores se anulan con motivo y quedan en el historial.
 
 ## Activación con Google
@@ -48,12 +61,16 @@ Para cambiar una clave, vuelve a escribir la propiedad `CLAVE_…` y ejecuta `pr
 ## Privacidad
 
 - La planilla, las fotos y los comprobantes quedan en el Drive privado del tesorero. Para que el protesorero abra las fotos hay que compartirle la carpeta.
-- Este repositorio y `config.js` son públicos: no guardes aquí claves, listas de voluntarios, boletas ni datos bancarios.
+- Este repositorio y `config.js` son públicos: no guardes aquí claves, planillas, listas de voluntarios, boletas ni datos bancarios.
+- Sin Google conectado, los archivos que subas quedan solo en ese navegador. «Descargar respaldo» permite moverlos a otro equipo.
+- Las hojas ocultas, como las que traen RUT, no se leen.
 - Los voluntarios entran sin clave: cualquiera con el enlace puede ver los nombres y las deudas de todos, e informar un pago a nombre de otro. Ningún envío suma hasta que Tesorería lo aprueba. La página pide a los buscadores no mostrarla.
 
 ## Desarrollo
 
-`src/nucleo.js` (reglas), `src/servicio.js` (operaciones), `src/xlsx.js` (Excel), `src/google.js` (Google), `src/importar.js` (lectura de Excel), `src/demo.js` (demostración), `src/camara.js` y `src/app.js` (pantallas).
+`lib/` contiene PDF.js 3.11.174 de Mozilla (licencia Apache 2.0), que solo se carga al subir un PDF.
+
+`src/nucleo.js` (reglas), `src/servicio.js` (operaciones), `src/xlsx.js` (Excel), `src/google.js` (Google), `src/importar.js` (lectura de Excel), `src/detectar.js` (reconocimiento de planillas), `src/demo.js` (demostración), `src/camara.js` y `src/app.js` (pantallas).
 
 ```text
 npm run construir   # genera apps-script/Codigo.gs

@@ -11,7 +11,7 @@ var Servicio = (function () {
   function crear(libro, env) {
     function estado() {
       var e = {};
-      ['Config', 'Voluntarios', 'Conceptos', 'Actividades', 'Cobros', 'Movimientos'].forEach(function (t) { e[t] = libro.leer(t); });
+      ['Config', 'Voluntarios', 'Conceptos', 'Actividades', 'Cobros', 'Cuerpo', 'Cargas', 'Movimientos'].forEach(function (t) { e[t] = libro.leer(t); });
       e.Movimientos.forEach(function (m) { m.monto = Number(m.monto) || 0; });
       return e;
     }
@@ -222,12 +222,17 @@ var Servicio = (function () {
           if (x.id === Nucleo.CUOTAS && (f.tipo !== 'Ingreso' || x.activo === 'No')) fallar('Cuotas sociales debe seguir activo como ingreso.');
           x.tipo = f.tipo;
         }
-        if (t === 'Actividades') { x.anio = String(f.anio || ''); if (!/^20\d{2}$/.test(x.anio)) fallar('Indica el año de la actividad.'); }
+        if (t === 'Actividades') { if (nueva) x.ingresos = x.egresos = x.nota = ''; x.anio = String(f.anio || ''); if (!/^20\d{2}$/.test(x.anio)) fallar('Indica el año de la actividad.'); }
         if (t === 'Voluntarios') {
-          x.correo = texto(f.correo, 140);
+          x.correo = texto(f.correo, 140); x.telefono = texto(f.telefono, 20).replace(/[^\d+ ]/g, ''); x.cargo = texto(f.cargo, 60);
           if (x.correo && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x.correo)) fallar('Revisa el correo.');
-          x.desde = String(f.desde || ''); if (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(x.desde)) fallar('Indica desde qué mes paga cuota.');
+          if (x.telefono && x.telefono.replace(/\D/g, '').length < 8) fallar('Revisa el teléfono.');
+          x.desde = String(f.desde || ''); if (x.desde && !/^20\d{2}-(0[1-9]|1[0-2])$/.test(x.desde)) fallar('Revisa el mes desde el que paga cuota.');
+          x.hasta = String(f.hasta || ''); if (x.hasta && (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(x.hasta) || x.hasta < x.desde)) fallar('Revisa el último mes en que paga cuota.');
           x.cuota = f.cuota === '' || f.cuota == null ? '' : /^\d{1,7}$/.test(String(f.cuota)) ? Number(f.cuota) : fallar('La cuota especial debe ser un número.');
+          if (nueva) { x.pagadas = x.parciales = ''; }
+          // «Pagado hasta»: marca de una vez los meses que ya venían pagados.
+          if (f.pagadoHasta) { if (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(f.pagadoHasta) || !x.desde || f.pagadoHasta < x.desde) fallar('El mes pagado debe ser posterior al inicio.'); x.pagadas = Nucleo.rangoMeses(x.desde, f.pagadoHasta).join(','); }
         }
         if (nueva) libro.agregar(t, x); else libro.guardar(t, x);
         anotar(rol, nueva ? 'Agregó a ' + t : 'Editó ' + t, x.id, x.nombre);
@@ -240,15 +245,15 @@ var Servicio = (function () {
         if (c.tipo !== 'Ingreso' || c.id === Nucleo.CUOTAS) fallar('Elige un concepto de ingreso distinto de las cuotas.');
         if (!ids.length) fallar('Elige al menos un voluntario.');
         var nuevos = ids.map(function (id) { return buscar(e.Voluntarios, id, 'el voluntario'); }).filter(function (v) {
-          return !e.Cobros.some(function (x) { return x.voluntario === v.id && x.concepto === c.id && x.actividad === act && x.detalle === det && x.estado !== 'Anulado'; });
-        }).map(function (v) { return {id: env.uuid().slice(0, 13), voluntario: v.id, concepto: c.id, actividad: act, detalle: det, monto: n, creado: env.ahora(), estado: 'Vigente'}; });
+          return !e.Cobros.some(function (x) { return x.voluntario === v.id && x.concepto === c.id && x.actividad === act && (x.origen || x.detalle === det) && x.estado !== 'Anulado'; });
+        }).map(function (v) { return {id: env.uuid().slice(0, 13), voluntario: v.id, concepto: c.id, actividad: act, detalle: det, monto: n, creado: env.ahora(), estado: 'Vigente', abonado: 0, origen: '', corte: ''}; });
         libro.agregarVarios('Cobros', nuevos);
         anotar(rol, 'Asignó cobro', '', c.nombre + ' ' + Nucleo.pesos(n) + ' a ' + Nucleo.plural(nuevos.length, 'persona', 'personas'));
         return {creados: nuevos.length, repetidos: ids.length - nuevos.length};
       },
       anularCobro: function (p) {
         var rol = sesion(p), e = estado(), x = buscar(e.Cobros, p.id, 'el cobro');
-        if (e.Movimientos.some(function (m) { return m.cobro === x.id && (m.estado === 'Aprobado' || m.estado === 'En proceso'); })) fallar('Este cobro ya tiene pagos. Anula primero esos pagos.');
+        if (Number(x.abonado) || e.Movimientos.some(function (m) { return m.cobro === x.id && (m.estado === 'Aprobado' || m.estado === 'En proceso'); })) fallar('Este cobro ya tiene pagos. Anula primero esos pagos.');
         x.estado = 'Anulado'; libro.guardar('Cobros', x); anotar(rol, 'Anuló cobro', x.id, Nucleo.nombreDe(e.Voluntarios, x.voluntario) + ' ' + Nucleo.pesos(x.monto));
         return {};
       },
@@ -283,6 +288,30 @@ var Servicio = (function () {
         if (nuevos.length) anotar(rol, 'Cargó Excel', lote, origen + ': ' + Nucleo.plural(nuevos.length, 'movimiento', 'movimientos'));
         return {cargados: nuevos.length, saltadas: saltadas};
       },
+      /** Cambia la clasificación de un movimiento sin tocar monto, fecha ni caja. */
+      reclasificar: function (p) {
+        var rol = sesion(p), e = estado(), m = buscar(e.Movimientos, p.id, 'el movimiento'), c = buscar(e.Conceptos, p.concepto, 'el concepto');
+        if (c.tipo !== m.tipo) fallar('El concepto debe ser de ' + m.tipo.toLowerCase() + '.');
+        if ((c.id === Nucleo.CUOTAS) !== (m.concepto === Nucleo.CUOTAS)) fallar('Las cuotas se registran aparte. Anula este movimiento y vuelve a ingresarlo.');
+        m.concepto = c.id; m.actividad = p.actividad ? buscar(e.Actividades, p.actividad, 'la actividad').id : ''; libro.guardar('Movimientos', m);
+        anotar(rol, 'Reclasificó', m.folio, c.nombre);
+        return {};
+      },
+      cuerpoEstado: function (p) {
+        var rol = sesion(p), x = buscar(estado().Cuerpo, p.id, 'el gasto'); x.estado = x.estado === 'Por cobrar' ? 'Recibido' : 'Por cobrar'; libro.guardar('Cuerpo', x);
+        anotar(rol, 'Marcó «' + x.estado + '»', x.id, x.detalle + ' ' + Nucleo.pesos(x.monto)); return {estado: x.estado};
+      },
+      /** Guarda un documento reconocido por Detectar. Volver a subirlo solo agrega lo nuevo. */
+      cargarDoc: function (p) {
+        var rol = sesion(p), e = estado(), d = p.doc || {}, f = CARGAS[d.clase];
+        if (!f || !Object.prototype.hasOwnProperty.call(CARGAS, d.clase)) fallar('Documento desconocido.');
+        if (!/^[0-9a-f-]{36}$/i.test(String(p.lote || ''))) fallar('Vuelve a elegir los archivos.');
+        if ((d.filas || d.personas || []).length > 3000) fallar('El archivo trae demasiadas filas.');
+        var r = f(e, d, rol, p.lote), c = {id: p.lote, fecha: env.ahora(), quien: rol, archivo: texto(d.archivo, 120), clase: d.sub || d.clase, periodo: texto(d.periodo || d.origen || '', 40), numero: Number(d.numero) || '', resumen: texto(d.titulo, 120) + ': ' + r.resumen};
+        if (!e.Cargas.some(function (x) { return x.id === p.lote; })) libro.agregar('Cargas', c);
+        anotar(rol, 'Cargó', p.lote, c.resumen);
+        return r;
+      },
       deshacerCarga: function (p) {
         var rol = sesion(p), e = estado(), l = e.Movimientos.filter(function (m) { return m.lote && m.lote === p.lote && m.estado === 'Aprobado'; });
         if (!l.length) fallar('Esta carga ya no tiene movimientos vigentes.');
@@ -298,6 +327,110 @@ var Servicio = (function () {
         env.correo({para: v.correo, asunto: 'Pagos pendientes con Tesorería', texto: Nucleo.recordatorio(v, e, env.hoy())});
         anotar(rol, 'Envió recordatorio', v.id, v.nombre);
         return {};
+      }
+    };
+
+    function mesOk(x) { return /^20\d{2}-(0[1-9]|1[0-2])$/.test(String(x)); }
+    function entero(v) { v = Math.round(Number(v)); return v >= 0 && v < 1e9 ? v : fallar('Hay un monto que no se puede leer.'); }
+    function actividadDe(e, nombre, anio) {
+      nombre = texto(nombre, 80); if (!nombre) return '';
+      var a = e.Actividades.filter(function (x) { return Nucleo.norma(x.nombre) === Nucleo.norma(nombre); })[0];
+      if (!a) { a = {id: env.uuid().slice(0, 13), nombre: nombre, anio: /^20\d\d$/.test(String(anio)) ? String(anio) : (/20\d\d/.exec(nombre) || [env.hoy().slice(0, 4)])[0], activo: 'Sí', ingresos: '', egresos: '', nota: ''}; libro.agregar('Actividades', a); e.Actividades.push(a); }
+      return a.id;
+    }
+    function nuevaPersona(nombre) { var v = {}; Nucleo.TABLAS.Voluntarios.forEach(function (k) { v[k] = ''; }); v.id = env.uuid().slice(0, 13); v.nombre = texto(nombre, 140); v.activo = 'Sí'; return v; }
+
+    var CARGAS = {
+      cuotas: function (e, d, rol) {
+        var nuevas = [], cambiadas = [], aus = (d.ausentes && d.ausentes.nombres || []).map(Nucleo.norma);
+        (d.personas || []).forEach(function (p) {
+          var v = Nucleo.buscarPersona(e.Voluntarios, p.nombre).v, es = !v;
+          if (es) { v = nuevaPersona(p.nombre); nuevas.push(v); } else cambiadas.push(v);
+          // La lista oficial manda en cuotas; correo, teléfono y nombre editados aquí se conservan.
+          v.cargo = texto(p.cargo, 60) || v.cargo; v.desde = mesOk(p.desde) ? p.desde : ''; v.hasta = mesOk(p.hasta) ? p.hasta : ''; v.cuota = p.cuota === '' || p.cuota == null ? '' : entero(p.cuota);
+          v.pagadas = (p.pagadas || []).filter(mesOk).join(','); v.parciales = (p.parciales || []).filter(function (x) { return mesOk(x[0]); }).map(function (x) { return x[0] + ':' + entero(x[1]); }).join(',');
+          if (aus.indexOf(Nucleo.norma(p.nombre)) >= 0) v.activo = 'No';
+        });
+        libro.agregarVarios('Voluntarios', nuevas); if (cambiadas.length) libro.guardarVarios('Voluntarios', cambiadas);
+        if (d.cuota) { var c = e.Config.filter(function (x) { return x.clave === 'cuotaMensual'; })[0]; if (c) { c.valor = String(entero(d.cuota)); libro.guardar('Config', c); } else libro.agregar('Config', {clave: 'cuotaMensual', valor: String(entero(d.cuota)), descripcion: ''}); }
+        return {resumen: Nucleo.plural(nuevas.length, 'persona nueva', 'personas nuevas') + ' y ' + cambiadas.length + ' actualizadas', saltadas: []};
+      },
+      cobros: function (e, d) {
+        var act = actividadDe(e, d.actividad, d.anio), c = buscar(e.Conceptos, d.concepto, 'el concepto'), origen = texto(d.origen, 60), corte = Nucleo.fechaValida(String(d.corte)) ? d.corte : '', salt = [], personas = [], nuevos = [], camb = {}, sueltos = [], filas = (d.filas || []).slice();
+        if (d.cobrarResto && d.valor) (d.sinPago || []).forEach(function (n) { filas.push({nombre: n, monto: d.valor, abonado: 0, detalle: ''}); });
+        // Una lista de personas completa registra también a quienes todavía no estaban.
+        (d.lista || []).concat(d.sinPago || []).forEach(function (n) { if (texto(n).split(' ').length > 2 && !Nucleo.buscarPersona(e.Voluntarios, n).v && !Nucleo.buscarPersona(e.Voluntarios, n).opciones.length) { var v = nuevaPersona(n); personas.push(v); e.Voluntarios.push(v); } });
+        filas.forEach(function (f) {
+          var b = Nucleo.buscarPersona(e.Voluntarios, f.nombre), v = b.v;
+          if (!v && !b.opciones.length && texto(f.nombre).split(' ').length > 2) { v = nuevaPersona(f.nombre); personas.push(v); e.Voluntarios.push(v); }
+          if (!v) { salt.push({texto: f.nombre, motivo: b.opciones.length ? 'puede ser ' + b.opciones.map(function (x) { return x.nombre; }).join(' o ') : 'no está en la lista de personas'}); return; }
+          var k = e.Cobros.filter(function (x) { return x.origen === origen && x.voluntario === v.id && x.estado !== 'Anulado'; })[0], es = !k;
+          if (es) { k = {id: env.uuid().slice(0, 13), voluntario: v.id, creado: env.ahora(), estado: 'Vigente', origen: origen}; nuevos.push(k); e.Cobros.push(k); } else if (nuevos.indexOf(k) < 0) camb[k.id] = k;
+          k.concepto = c.id; k.actividad = act; k.detalle = texto(f.detalle, 140); k.monto = entero(f.monto); k.abonado = Math.min(entero(f.abonado), k.monto); k.corte = corte;
+          // Los pagos anteriores a la fecha de la lista ya vienen sumados en ella.
+          e.Movimientos.forEach(function (m) { if (m.cobro === k.id && corte && m.fecha <= corte && m.estado === 'Aprobado') { m.cobro = ''; sueltos.push(m); } });
+        });
+        libro.agregarVarios('Voluntarios', personas); libro.agregarVarios('Cobros', nuevos);
+        camb = Object.keys(camb).map(function (i) { return camb[i]; }); if (camb.length) libro.guardarVarios('Cobros', camb); if (sueltos.length) libro.guardarVarios('Movimientos', sueltos);
+        return {resumen: nuevos.length + ' registros nuevos y ' + camb.length + ' actualizados' + (personas.length ? ', ' + Nucleo.plural(personas.length, 'persona nueva', 'personas nuevas') : ''), saltadas: salt, personas: personas.map(function (v) { return v.nombre; })};
+      },
+      actividad: function (e, d) {
+        var id = actividadDe(e, d.actividad, d.anio), a = e.Actividades.filter(function (x) { return x.id === id; })[0]; a.ingresos = entero(d.ingresos); a.egresos = entero(d.egresos); a.nota = texto(d.nota, 300); libro.guardar('Actividades', a);
+        return {resumen: 'resumen guardado', saltadas: []};
+      },
+      movs: function (e, d, rol, lote) {
+        var nuevos = [], ya = 0, salt = [], vivos = e.Movimientos.filter(function (m) { return m.estado === 'Aprobado'; }), usados = {}, origen = texto(d.archivo, 80), hoy = env.hoy(), folios = {};
+        var pre = function (m) { return {Ingreso: 'ING', Egreso: 'EGR'}[m.tipo] + '-' + m.fecha.slice(0, 4) + '-'; };
+        e.Movimientos.forEach(function (x) { var q = /^(\w{3}-\d{4}-)(\d+)$/.exec(x.folio); if (q) folios[q[1]] = Math.max(folios[q[1]] || 0, Number(q[2])); });
+        (d.filas || []).slice().sort(function (a, b) { return a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : a.n - b.n; }).forEach(function (f) {
+          var m = vacio();
+          try {
+            if (f.tipo !== 'Ingreso' && f.tipo !== 'Egreso') fallar('no indica si es ingreso o egreso');
+            m.tipo = f.tipo; m.fecha = String(f.fecha); if (!Nucleo.fechaValida(m.fecha) || m.fecha < '2015-01-01') fallar('fecha no válida'); if (m.fecha.slice(0, 7) > hoy.slice(0, 7)) fallar('mes futuro');
+            m.monto = monto(f.monto); m.detalle = texto(f.detalle, 300); m.persona = texto(f.persona, 140); m.autoriza = texto(f.autoriza, 60); m.nota = texto(f.nota, 200);
+            var c = buscar(e.Conceptos, f.concepto, 'el concepto'); if (c.tipo !== m.tipo) fallar('el concepto no corresponde al tipo'); m.concepto = c.id;
+            var v = null;
+            if (m.tipo === 'Ingreso' && f.nombre) {
+              v = Nucleo.buscarPersona(e.Voluntarios, f.nombre).v;
+              // «Vol. Nora» no basta por sí solo; con quien rinde («Nora Silva») sí.
+              if (!v) { var q = Nucleo.buscarPersona(e.Voluntarios, m.persona).v; if (q && Nucleo.norma(q.nombre).indexOf(Nucleo.norma(f.nombre).split(' ')[0]) >= 0) v = q; }
+            }
+            if (v) m.voluntario = v.id;
+            // Ya cargado: misma planilla subida antes, o el mismo movimiento registrado a mano ese mes.
+            var igual = vivos.filter(function (x) { return !usados[x.id] && x.tipo === m.tipo && x.monto === m.monto && x.fecha.slice(0, 7) === m.fecha.slice(0, 7) && (x.lote ? x.fecha === m.fecha && x.detalle === m.detalle : x.fecha === m.fecha || (m.voluntario && x.voluntario === m.voluntario)); })[0];
+            if (igual) { usados[igual.id] = 1; ya++; return; }
+            if (v && c.id === Nucleo.CUOTAS) m.meses = (f.meses || []).filter(mesOk).join(',');
+            m.actividad = actividadDe(e, f.actividad, m.fecha.slice(0, 4));
+            if (v && c.id !== Nucleo.CUOTAS) { var k = Nucleo.deudasDe(v, e, hoy).cobros.filter(function (y) { var q = e.Cobros.filter(function (z) { return z.id === y.id; })[0]; return y.concepto === c.id && y.actividad === m.actividad && y.saldo >= m.monto && m.fecha > (q.corte || '0'); })[0]; if (k) m.cobro = k.id; }
+            m.caja = 'Banco'; m.medio = 'Según planilla'; m.lote = lote; m.periodo = texto(d.periodo, 10); m.solicitud = lote + ':' + f.n; m.estado = 'Aprobado'; m.creadoPor = rol + ' · ' + origen; m.resuelto = env.ahora(); m.resueltoPor = rol;
+            var pf = pre(m); folios[pf] = (folios[pf] || 0) + 1; m.folio = pf + ('000' + folios[pf]).slice(-4);
+            e.Movimientos.push(m); nuevos.push(m);
+          } catch (x) { if (!x.visible) throw x; salt.push({texto: 'Fila ' + f.n + ', ' + texto(f.detalle, 60), motivo: x.message}); }
+        });
+        libro.agregarVarios('Movimientos', nuevos);
+        return {resumen: Nucleo.plural(nuevos.length, 'movimiento nuevo', 'movimientos nuevos') + (ya ? ', ' + ya + ' ya estaban' : ''), cargados: nuevos.length, ya: ya, saltadas: salt};
+      },
+      apertura: function (e, d, rol, lote) {
+        if (!mesOk(d.mes)) fallar('No se entiende el mes del saldo.');
+        var cp = d.compania && e.Config.filter(function (x) { return x.clave === 'compania'; })[0]; if (cp && cp.valor === Nucleo.CONFIG_INICIAL[0][1]) { cp.valor = texto(d.compania, 100); libro.guardar('Config', cp); }
+        if (e.Movimientos.some(function (m) { return m.tipo === 'Saldo inicial' && m.estado === 'Aprobado'; })) return {resumen: 'ya había un saldo inicial y no se cambió', saltadas: []};
+        // El saldo informado es a fin de mes: se descuenta lo ya cargado hasta esa fecha para obtener el punto de partida.
+        var fin = Nucleo.sumarMes(d.mes, 1) + '-01', neto = Nucleo.total(Nucleo.cajas(e, fin)), l = Nucleo.aprobados(e).map(function (m) { return m.fecha; }).sort(), primero = l[0] && l[0] < fin ? l[0].slice(0, 7) + '-01' : fin, m = vacio(), v = entero(d.saldo) - neto;
+        if (v <= 0) fallar('El saldo informado no alcanza para los movimientos cargados.');
+        m.tipo = 'Saldo inicial'; m.fecha = primero; m.monto = v; m.caja = 'Banco'; m.medio = 'Según planilla'; m.detalle = 'Calculado para cuadrar con el saldo informado de ' + Nucleo.nombreMes(d.mes) + ': ' + Nucleo.pesos(d.saldo); m.lote = lote; m.solicitud = lote + ':0'; m.estado = 'Aprobado'; m.folio = 'INI-' + primero.slice(0, 4) + '-0001'; m.creadoPor = m.resueltoPor = rol; m.resuelto = env.ahora();
+        libro.agregar('Movimientos', m);
+        return {resumen: 'saldo de partida ' + Nucleo.pesos(v), saltadas: []};
+      },
+      cuerpo: function (e, d) {
+        var nuevos = [], usados = {};
+        (d.filas || []).forEach(function (f) {
+          if (!Nucleo.fechaValida(String(f.fecha))) return; var mt = monto(f.monto), det = texto(f.detalle, 200);
+          var y = e.Cuerpo.filter(function (x) { return !usados[x.id] && x.fecha === f.fecha && Number(x.monto) === mt && Nucleo.norma(x.detalle) === Nucleo.norma(det); })[0];
+          if (y) { usados[y.id] = 1; if (f.estado === 'Recibido' && y.estado !== 'Recibido') { y.estado = 'Recibido'; libro.guardar('Cuerpo', y); } return; }
+          nuevos.push({id: env.uuid().slice(0, 13), fecha: f.fecha, rinde: texto(f.rinde, 80), autoriza: texto(f.autoriza, 60), detalle: det, monto: mt, estado: f.estado === 'Recibido' ? 'Recibido' : 'Por cobrar'});
+        });
+        libro.agregarVarios('Cuerpo', nuevos);
+        return {resumen: Nucleo.plural(nuevos.length, 'gasto nuevo', 'gastos nuevos'), saltadas: []};
       }
     };
 

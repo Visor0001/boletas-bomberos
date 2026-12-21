@@ -41,7 +41,7 @@ function libro_() {
         cols.forEach(function (k, i) {
           var v = f[i];
           if (v instanceof Date) v = Utilities.formatDate(v, ZONA, k === 'desde' ? 'yyyy-MM' : k === 'fecha' && t === 'Movimientos' ? 'yyyy-MM-dd' : 'yyyy-MM-dd HH:mm');
-          o[k] = k === 'monto' || (t === 'Voluntarios' && k === 'cuota' && v !== '') ? Number(v) : String(v);
+          o[k] = k === 'monto' || (v !== '' && (k === 'abonado' || (t === 'Voluntarios' && k === 'cuota') || (t === 'Actividades' && (k === 'ingresos' || k === 'egresos')))) ? Number(v) : String(v);
         });
         return o;
       });

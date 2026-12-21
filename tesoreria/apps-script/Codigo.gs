@@ -42,7 +42,7 @@ function libro_() {
         cols.forEach(function (k, i) {
           var v = f[i];
           if (v instanceof Date) v = Utilities.formatDate(v, ZONA, k === 'desde' ? 'yyyy-MM' : k === 'fecha' && t === 'Movimientos' ? 'yyyy-MM-dd' : 'yyyy-MM-dd HH:mm');
-          o[k] = k === 'monto' || (t === 'Voluntarios' && k === 'cuota' && v !== '') ? Number(v) : String(v);
+          o[k] = k === 'monto' || (v !== '' && (k === 'abonado' || (t === 'Voluntarios' && k === 'cuota') || (t === 'Actividades' && (k === 'ingresos' || k === 'egresos')))) ? Number(v) : String(v);
         });
         return o;
       });
@@ -175,13 +175,15 @@ var Nucleo = (function () {
 
   var TABLAS = {
     Config: ['clave', 'valor', 'descripcion'],
-    Voluntarios: ['id', 'nombre', 'correo', 'desde', 'cuota', 'activo'],
-    Cobros: ['id', 'voluntario', 'concepto', 'actividad', 'detalle', 'monto', 'creado', 'estado'],
+    Voluntarios: ['id', 'nombre', 'cargo', 'correo', 'telefono', 'desde', 'hasta', 'cuota', 'activo', 'pagadas', 'parciales'],
+    Cobros: ['id', 'voluntario', 'concepto', 'actividad', 'detalle', 'monto', 'creado', 'estado', 'abonado', 'origen', 'corte'],
     Conceptos: ['id', 'nombre', 'tipo', 'activo'],
-    Actividades: ['id', 'nombre', 'anio', 'activo'],
+    Actividades: ['id', 'nombre', 'anio', 'activo', 'ingresos', 'egresos', 'nota'],
     Movimientos: ['id', 'folio', 'tipo', 'fecha', 'concepto', 'actividad', 'detalle', 'monto', 'medio', 'caja',
       'cajaDestino', 'voluntario', 'persona', 'meses', 'documento', 'respaldo', 'estado', 'creado', 'creadoPor',
-      'resuelto', 'resueltoPor', 'nota', 'solicitud', 'cobro', 'lote'],
+      'resuelto', 'resueltoPor', 'nota', 'solicitud', 'cobro', 'lote', 'autoriza', 'periodo'],
+    Cuerpo: ['id', 'fecha', 'rinde', 'autoriza', 'detalle', 'monto', 'estado'],
+    Cargas: ['id', 'fecha', 'quien', 'archivo', 'clase', 'periodo', 'numero', 'resumen'],
     Bitacora: ['fecha', 'quien', 'accion', 'ref', 'detalle']
   };
   var CAJAS = ['Banco', 'Efectivo tesorero', 'Efectivo protesorero'];
@@ -197,14 +199,20 @@ var Nucleo = (function () {
     ['diasEfectivo', '3', 'Días que puede esperar un pago en efectivo antes de generar alerta'],
     ['cuentasPublicas', 'Sí', 'Si la sección Cuentas (saldos y totales, sin nombres) la puede ver cualquiera']
   ];
+  // Los de la planilla de estados financieros de la compañía, más los que aparecen en las cajas mensuales.
   var CONCEPTOS_INICIALES = [
-    [CUOTAS, 'Cuotas sociales', 'Ingreso'], ['entradas', 'Entradas y puerta', 'Ingreso'], ['cena-pago', 'Pago de cena', 'Ingreso'],
-    ['barra', 'Venta de barra', 'Ingreso'], ['talonarios', 'Talonarios y rifas', 'Ingreso'], ['bingo', 'Cartones de bingo', 'Ingreso'],
-    ['donaciones', 'Donaciones', 'Ingreso'], ['otros-ingresos', 'Otros ingresos', 'Ingreso'],
-    ['alimentacion', 'Alimentación', 'Egreso'], ['bebidas', 'Bebidas y cerveza', 'Egreso'], ['materiales', 'Materiales y equipos', 'Egreso'],
-    ['premios', 'Premios', 'Egreso'], ['imprenta', 'Imprenta y talonarios', 'Egreso'], ['aseo', 'Aseo y mantención', 'Egreso'],
-    ['servicios', 'Servicios y arriendos', 'Egreso'], ['otros-egresos', 'Otros egresos', 'Egreso']
+    [CUOTAS, 'Cuotas sociales', 'Ingreso'], ['bonos', 'Bonos de Cooperación', 'Ingreso'], ['essbio', 'Ingresos Essbio', 'Ingreso'], ['peaje', 'Ingresos Peaje', 'Ingreso'],
+    ['soap', 'Ingresos SOAP', 'Ingreso'], ['devolucion-cby', 'Devolución préstamos CBY', 'Ingreso'], ['bingo', 'Bingo', 'Ingreso'], ['cenas', 'Pago de cena', 'Ingreso'],
+    ['entradas', 'Entradas y puerta', 'Ingreso'], ['barra', 'Venta de barra', 'Ingreso'], ['banos', 'Baños públicos', 'Ingreso'], ['epp', 'Adquisición EPP y Otros', 'Ingreso'],
+    ['poleron', 'Polerones', 'Ingreso'], ['campanas', 'Otras campañas', 'Ingreso'], ['otros-ingresos', 'Otros ingresos', 'Ingreso'],
+    ['alimentacion', 'Alimentación', 'Egreso'], ['bebidas', 'Bebidas y cerveza', 'Egreso'], ['celebraciones', 'Celebraciones', 'Egreso'], ['supermercado', 'Supermercado y aseo', 'Egreso'],
+    ['material-mayor', 'Material Mayor', 'Egreso'], ['material-menor', 'Material Menor', 'Egreso'], ['cuartel', 'Mantención del cuartel', 'Egreso'], ['guardias', 'Guardias', 'Egreso'], ['vestuario', 'Vestuario y polerones', 'Egreso'],
+    ['prestamos-cby', 'Préstamos Otorgados CBY', 'Egreso'], ['combustible', 'Combustible y traslados', 'Egreso'], ['gas', 'Gas', 'Egreso'], ['oficina', 'Gastos Oficina', 'Egreso'],
+    ['imprenta', 'Imprenta y talonarios', 'Egreso'], ['premios', 'Premios', 'Egreso'], ['academias', 'Academias', 'Egreso'], ['servicios', 'Servicios y arriendos', 'Egreso'],
+    ['comisiones', 'Comisiones bancarias', 'Egreso'], ['ahorro', 'Ahorro', 'Egreso'], ['otros-egresos', 'Otros egresos', 'Egreso']
   ];
+  var CARGOS = ['Voluntario', 'Voluntaria', 'Bombero Aspirante', 'Bombera Aspirante', 'Voluntario Honorario', 'Insigne', 'Director', 'Secretario', 'Tesorero', 'Pro-Secretario', 'Pro-Tesorero', 'Capitán',
+    'Teniente Primero', 'Teniente Segundo', 'Teniente Tercero', 'Ayudante de Compañía', 'Pro-Ayudante', 'Superintendente', 'Vice-Superintendente', 'Comandante', 'Tesorero General', 'Inspector General M.M.'];
 
   // ---------- Fechas y dinero ----------
   function dos(n) { return (n < 10 ? '0' : '') + n; }
@@ -311,6 +319,40 @@ var Nucleo = (function () {
     return r;
   }
 
+  // ---------- Reconocer personas por nombre ----------
+  function norma(s) { return String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
+  function parecidas(a, b) { // iguales o con una sola letra distinta: «Galves» y «Galvez»
+    if (a === b) return true;
+    if (Math.min(a.length, b.length) < 5 || Math.abs(a.length - b.length) > 1) return false;
+    var i = 0, j = 0, e = 0;
+    while (i < a.length && j < b.length) { if (a[i] === b[j]) { i++; j++; } else { if (++e > 1) return false; if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; } } }
+    return e + (a.length - i) + (b.length - j) <= 1;
+  }
+  /**
+   * Busca «Mario C. M.» o «Nora Silva» en la lista. Devuelve la persona solo si no hay duda;
+   * si hay varias posibles, las entrega en opciones para que decida Tesorería.
+   */
+  function buscarPersona(lista, texto) {
+    var p = norma(texto).split(' ').filter(Boolean), nada = {v: null, opciones: []};
+    if (p.length < 2) return nada;
+    var exacta = lista.filter(function (v) { return norma(v.nombre) === p.join(' '); });
+    if (exacta.length === 1) return {v: exacta[0], opciones: []};
+    var l = lista.map(function (v) {
+      var n = norma(v.nombre).split(' '), libres = n.slice(), apellido = 0;
+      var ok = p.slice().sort(function (a, b) { return b.length - a.length; }).every(function (x) {
+        var k = -1; libres.forEach(function (y, i) { if (k < 0 && y && (x.length === 1 ? y[0] === x : parecidas(x, y))) k = i; });
+        // Una inicial suelta se prefiere en los apellidos: «Nora S.» es Silva antes que un segundo nombre.
+        if (x.length === 1) for (var i = Math.max(n.length - 2, 0); i < n.length; i++) if (libres[i] && libres[i][0] === x) { k = i; break; }
+        if (k < 0) return false;
+        if (k === n.length - 2) apellido++;
+        libres[k] = ''; return true;
+      });
+      return ok && (n[0] === p[0] || parecidas(n[0], p[0]) || n.length > 3 && parecidas(n[1], p[0])) ? {v: v, a: apellido} : null;
+    }).filter(Boolean);
+    if (l.length > 1) { var conAp = l.filter(function (x) { return x.a; }); if (conAp.length) l = conAp; }
+    return l.length === 1 ? {v: l[0].v, opciones: []} : {v: null, opciones: l.map(function (x) { return x.v; })};
+  }
+
   // ---------- Cuotas ----------
   function valorCuota(vol, cfg) { return vol.cuota === '' || vol.cuota == null ? cfg.cuotaMensual : Number(vol.cuota); }
   /**
@@ -318,15 +360,21 @@ var Nucleo = (function () {
    * terminados cuentan como atraso y activan la alerta del reglamento.
    */
   function cuotasDe(vol, estado, hoy) {
-    var cfg = config(estado), mes = {}, actual = hoy.slice(0, 7), valor = valorCuota(vol, cfg);
+    var cfg = config(estado), mes = {}, actual = hoy.slice(0, 7), valor = valorCuota(vol, cfg), parcial = {};
+    // Meses que la planilla de cuotas ya trae pagados, completos o en parte.
+    String(vol.pagadas || '').split(',').filter(Boolean).forEach(function (x) { mes[x] = 'pagado'; });
+    String(vol.parciales || '').split(',').filter(Boolean).forEach(function (x) { parcial[x.slice(0, 7)] = Number(x.slice(8)) || 0; });
     estado.Movimientos.forEach(function (m) {
       if (m.concepto !== CUOTAS || m.voluntario !== vol.id || (m.estado !== 'Aprobado' && m.estado !== 'En proceso')) return;
-      String(m.meses).split(',').filter(Boolean).forEach(function (x) { if (mes[x] !== 'pagado') mes[x] = m.estado === 'Aprobado' ? 'pagado' : 'proceso'; });
+      String(m.meses).split(',').filter(Boolean).forEach(function (x) {
+        // Si la planilla de cuotas anota un pago incompleto, ese detalle manda sobre lo que dice la caja mensual.
+        if (parcial[x] && m.lote) return;
+        if (mes[x] !== 'pagado') mes[x] = m.estado === 'Aprobado' ? 'pagado' : 'proceso'; });
     });
-    var exigibles = valor > 0 && /^\d{4}-\d{2}$/.test(vol.desde) ? rangoMeses(vol.desde, actual) : [];
+    var exigibles = valor > 0 && /^\d{4}-\d{2}$/.test(vol.desde) ? rangoMeses(vol.desde, vol.hasta && vol.hasta < actual ? vol.hasta : actual) : [];
     exigibles.forEach(function (x) { if (!mes[x]) mes[x] = x === actual ? 'por pagar' : 'atrasado'; });
     var atrasados = exigibles.filter(function (x) { return mes[x] === 'atrasado'; });
-    return {valor: valor, mes: mes, atrasados: atrasados, deuda: atrasados.length * valor,
+    return {valor: valor, mes: mes, atrasados: atrasados, sinDatos: valor > 0 && !vol.desde, deuda: atrasados.reduce(function (a, x) { return a + Math.max(0, valor - (parcial[x] || 0)); }, 0),
       enProceso: exigibles.filter(function (x) { return x < actual && mes[x] === 'proceso'; }).length,
       debeActual: mes[actual] === 'por pagar', alerta: cfg.mesesAlerta > 0 && atrasados.length >= cfg.mesesAlerta};
   }
@@ -336,7 +384,7 @@ var Nucleo = (function () {
    */
   function deudasDe(vol, estado, hoy) {
     var c = cuotasDe(vol, estado, hoy), l = (estado.Cobros || []).filter(function (x) { return x.voluntario === vol.id && x.estado !== 'Anulado'; }).map(function (x) {
-      var r = {id: x.id, concepto: x.concepto, actividad: x.actividad, detalle: x.detalle, monto: Number(x.monto), pagado: 0, proceso: 0,
+      var r = {id: x.id, concepto: x.concepto, actividad: x.actividad, detalle: x.detalle, monto: Number(x.monto), pagado: Number(x.abonado) || 0, proceso: 0,
         nombre: nombreDe(estado.Conceptos, x.concepto) + (x.actividad ? ' · ' + nombreDe(estado.Actividades, x.actividad) : '')};
       estado.Movimientos.forEach(function (m) { if (m.cobro === x.id) { if (m.estado === 'Aprobado') r.pagado += m.monto; else if (m.estado === 'En proceso') r.proceso += m.monto; } });
       r.saldo = Math.max(0, r.monto - r.pagado - r.proceso);
@@ -345,6 +393,19 @@ var Nucleo = (function () {
     return {cuotas: c, cobros: l, otras: otras, total: c.deuda + otras, enProceso: c.enProceso > 0 || l.some(function (x) { return x.proceso > 0; })};
   }
   function activos(estado) { return estado.Voluntarios.filter(function (v) { return esSi(v.activo); }); }
+
+  /** Meses con movimientos y meses que faltan entre el primero cargado y el mes pasado. */
+  function meses(estado, hoy) {
+    var hay = {}, l;
+    aprobados(estado).forEach(function (m) { if (m.tipo === 'Ingreso' || m.tipo === 'Egreso') hay[m.fecha.slice(0, 7)] = 1; });
+    l = Object.keys(hay).sort();
+    return {cargados: l, ultimo: l[l.length - 1] || '', faltan: l.length ? rangoMeses(l[0], sumarMes(hoy.slice(0, 7), -1)).filter(function (x) { return !hay[x]; }) : []};
+  }
+  function rangoTexto(l) {
+    var g = [];
+    l.forEach(function (m) { var u = g[g.length - 1]; if (u && sumarMes(u[1], 1) === m) u[1] = m; else g.push([m, m]); });
+    return g.map(function (x) { return x[0] === x[1] ? nombreMes(x[0]) : nombreMes(x[0]) + ' a ' + nombreMes(x[1]); }).join(', ');
+  }
 
   // ---------- Alertas ----------
   function repetidas(estado) {
@@ -357,16 +418,20 @@ var Nucleo = (function () {
     });
     return lista;
   }
+  function porCobrarCuerpo(estado) { return (estado.Cuerpo || []).reduce(function (a, x) { return a + (x.estado === 'Por cobrar' ? Number(x.monto) : 0); }, 0); }
   function alertas(estado, hoy) {
-    var cfg = config(estado), lista = [], leves = [], otras = [], sinFoto = [];
+    var cfg = config(estado), lista = [], leves = [], otras = [], sinFoto = [], graves = [], falta = meses(estado, hoy).faltan;
+    if (falta.length) lista.push({nivel: 'grave', clase: 'faltan', ref: '', titulo: falta.length === 1 ? 'Falta cargar 1 mes' : 'Faltan ' + falta.length + ' meses por cargar', detalle: rangoTexto(falta) + '. El saldo no incluye esos movimientos.'});
     activos(estado).forEach(function (v) {
       var c = cuotasDe(v, estado, hoy);
-      if (c.alerta) lista.push({nivel: 'grave', clase: 'reglamento', ref: v.id, titulo: v.nombre + ' debe ' + plural(c.atrasados.length, 'mes', 'meses') + ' de cuota',
+      if (c.alerta) graves.push({nivel: 'grave', clase: 'reglamento', ref: v.id, titulo: v.nombre + ' debe ' + plural(c.atrasados.length, 'mes', 'meses') + ' de cuota',
         detalle: pesos(c.deuda) + ' desde ' + nombreMes(c.atrasados[0]) + '. Supera el límite de ' + plural(cfg.mesesAlerta, 'mes', 'meses') + ' del reglamento.'});
       else if (c.atrasados.length) leves.push({v: v, c: c});
       var o = deudasDe(v, estado, hoy).otras;
       if (o) otras.push({v: v, o: o});
     });
+    if (graves.length > 5) lista.push({nivel: 'grave', clase: 'cuotas', ref: '', titulo: graves.length + ' personas superan el límite de ' + plural(cfg.mesesAlerta, 'mes', 'meses') + ' de cuota', detalle: 'Ordenadas por deuda en Cuotas sociales.'});
+    else lista = lista.concat(graves);
     repetidas(estado).forEach(function (r) {
       lista.push({nivel: 'grave', clase: 'repetida', ref: r.id, titulo: 'Posible boleta repetida: N.º ' + r.documento,
         detalle: 'Otro registro tiene el mismo número y monto (' + pesos(r.monto) + '). Compara las dos fotos antes de aprobar.'});
@@ -381,14 +446,16 @@ var Nucleo = (function () {
         if (d >= cfg.diasEfectivo) lista.push({nivel: 'media', clase: 'efectivo', ref: m.id, titulo: 'Efectivo sin confirmar hace ' + plural(d, 'día', 'días'),
           detalle: m.persona + ' declaró haber entregado ' + pesos(m.monto) + '.'});
       }
-      if (m.estado === 'Aprobado' && m.tipo === 'Egreso' && !m.respaldo) sinFoto.push(m);
+      if (m.estado === 'Aprobado' && m.tipo === 'Egreso' && !m.respaldo && !m.lote) sinFoto.push(m);
     });
     if (sinFoto.length > 3) lista.push({nivel: 'media', clase: 'sinfoto', ref: '', titulo: sinFoto.length + ' egresos sin foto de respaldo', detalle: 'Suman ' + pesos(sinFoto.reduce(function (a, m) { return a + m.monto; }, 0)) + '. Adjunta las boletas antes de rendir.'});
     else sinFoto.forEach(function (m) { lista.push({nivel: 'media', clase: 'respaldo', ref: m.id, titulo: 'Egreso sin foto de respaldo: ' + m.folio, detalle: nombreDe(estado.Conceptos, m.concepto) + ' por ' + pesos(m.monto) + ' del ' + fechaTexto(m.fecha) + '.'}); });
-    if (otras.length) lista.push({nivel: 'leve', clase: 'cuotas', ref: '', titulo: plural(otras.length, 'voluntario debe', 'voluntarios deben') + ' cenas, talonarios u otros cobros',
-      detalle: 'Total: ' + pesos(otras.reduce(function (a, x) { return a + x.o; }, 0)) + '. ' + otras.map(function (x) { return x.v.nombre; }).join(', ') + '.'});
+    if (otras.length) lista.push({nivel: 'leve', clase: 'cobros', ref: '', titulo: plural(otras.length, 'voluntario debe', 'voluntarios deben') + ' bonos, cenas u otros cobros',
+      detalle: 'Total: ' + pesos(otras.reduce(function (a, x) { return a + x.o; }, 0)) + (otras.length > 8 ? '.' : '. ' + otras.map(function (x) { return x.v.nombre; }).join(', ') + '.')});
+    var cby = porCobrarCuerpo(estado);
+    if (cby) lista.push({nivel: 'media', clase: 'cuerpo', ref: '', titulo: 'El Cuerpo debe ' + pesos(cby), detalle: 'Gastos de guardias y otros que figuran por cobrar.'});
     if (leves.length) lista.push({nivel: 'leve', clase: 'cuotas', ref: '', titulo: plural(leves.length, 'voluntario tiene', 'voluntarios tienen') + ' cuotas atrasadas bajo el límite',
-      detalle: leves.map(function (x) { return x.v.nombre + ' (' + x.c.atrasados.length + ')'; }).join(', ') + '.'});
+      detalle: leves.length > 8 ? 'Revisa la lista en Cuotas sociales.' : leves.map(function (x) { return x.v.nombre + ' (' + x.c.atrasados.length + ')'; }).join(', ') + '.'});
     var orden = {grave: 0, media: 1, leve: 2};
     return lista.sort(function (a, b) { return orden[a.nivel] - orden[b.nivel]; });
   }
@@ -410,7 +477,7 @@ var Nucleo = (function () {
     var s = cajas(estado), vs = activos(estado), obligados = 0, alDia = 0, anios = {}, porMes = {};
     vs.forEach(function (v) {
       var c = cuotasDe(v, estado, hoy);
-      if (c.valor <= 0) return;
+      if (c.valor <= 0 || c.sinDatos) return;
       obligados++;
       if (!c.atrasados.length && !c.enProceso) alDia++;
       Object.keys(c.mes).forEach(function (m) {
@@ -423,7 +490,7 @@ var Nucleo = (function () {
     anios[hoy.slice(0, 4)] = 1;
     aprobados(estado).forEach(function (m) { anios[m.fecha.slice(0, 4)] = 1; });
     return {
-      compania: cfg.compania, hoy: hoy, banco: s.Banco, efectivo: s['Efectivo tesorero'] + s['Efectivo protesorero'], saldo: total(s),
+      compania: cfg.compania, hoy: hoy, ultimo: meses(estado, hoy).ultimo, faltan: meses(estado, hoy).faltan.length, banco: s.Banco, efectivo: s['Efectivo tesorero'] + s['Efectivo protesorero'], saldo: total(s),
       obligados: obligados, alDia: alDia, cuotas: Object.keys(porMes).sort().map(function (k) { return porMes[k]; }),
       anios: Object.keys(anios).sort().reverse().map(function (a) {
         var r = resumen(estado, a);
@@ -450,6 +517,24 @@ var Nucleo = (function () {
   }
 
   // ---------- Excel de rendición ----------
+  /** Hoja con el formato de «Rendición Mensual» que ya usa la compañía. El sistema también la puede volver a leer. */
+  function rendicion(estado, ym, movs) {
+    var c = (estado.Cargas || []).filter(function (x) { return x.clase === 'caja' && Number(x.numero); }).sort(function (a, b) { return a.periodo < b.periodo ? 1 : -1; })[0];
+    var num = c ? Number(c.numero) + (Number(ym.slice(0, 4)) - Number(c.periodo.slice(0, 4))) * 12 + Number(ym.slice(5, 7)) - Number(c.periodo.slice(5, 7)) : '';
+    var dias = new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0)).getUTCDate(), mes = MESES[Number(ym.slice(5, 7)) - 1].replace(/^./, function (x) { return x.toUpperCase(); });
+    var F = [[{v: config(estado).compania, s: 'nota'}], [{v: 'Rendición Mensual', s: 'titulo'}], [], [{v: 'PERIODO:', s: 'total'}, {v: 'Del 1 a ' + dias + ' de ' + mes + ' del ' + ym.slice(0, 4), s: 'total'}, {v: '', s: 'total'}, {v: '', s: 'total'}, {v: 'RENDICION N°:', s: 'total'}, {v: num, s: num ? 'enteroTotal' : 'total'}], [],
+      ['', 'Fecha', 'Rinde', 'Autoriza', 'Detalle', 'Valor'].map(function (v) { return {v: v, s: v === 'Valor' ? 'cabeceraNum' : 'cabecera'}; })], tot = {};
+    ['Egreso', 'Ingreso'].forEach(function (t) {
+      var l = movs.filter(function (m) { return m.tipo === t; }), a = F.length + 1;
+      (l.length ? l : [null]).forEach(function (m, i) { F.push([i ? '' : {v: t.toUpperCase() + 'S', s: 'total'}].concat(m ? [{v: m.fecha, s: 'fecha'}, m.persona, m.autoriza || '', m.detalle || nombreDe(estado.Conceptos, m.concepto), {v: m.monto, s: 'dinero'}] : ['', '', '', 'Sin movimientos', {v: 0, s: 'dinero'}])); });
+      F.push([{v: '', s: 'total'}, {v: 'Total ' + t + 's', s: 'total'}, {v: '', s: 'total'}, {v: '', s: 'total'}, {v: '', s: 'total'}, {v: l.reduce(function (x, m) { return x + m.monto; }, 0), f: 'SUM(F' + a + ':F' + F.length + ')', s: 'dineroTotal'}]);
+      tot[t] = F.length; F.push(['Observaciones:'], []);
+    });
+    var ve = F[tot.Egreso - 1][5].v, vi = F[tot.Ingreso - 1][5].v;
+    F.push([{v: 'Total Movimiento Financiero Mensual', s: 'total'}, {v: '', s: 'total'}, {v: '', s: 'total'}, {v: '', s: 'total'}, {v: '', s: 'total'}, {v: vi - ve, f: 'F' + tot.Ingreso + '-F' + tot.Egreso, s: 'dineroTotal'}]);
+    return F;
+  }
+
   function libro(estado, periodo, hoy) {
     var cfg = config(estado), anual = periodo.length === 4, nombre = anual ? 'Año ' + periodo : nombreMes(periodo).replace(/^./, function (x) { return x.toUpperCase(); });
     var inicio = anual ? periodo + '-01-01' : periodo + '-01', fin = anual ? (Number(periodo) + 1) + '-01-01' : sumarMes(periodo, 1) + '-01';
@@ -466,7 +551,7 @@ var Nucleo = (function () {
     movs.forEach(function (m) {
       filasM.push([m.folio, {v: m.fecha, s: 'fecha'}, m.tipo, nombreDe(estado.Conceptos, m.concepto), nombreDe(estado.Actividades, m.actividad), m.persona,
         m.detalle, m.medio, m.tipo === 'Traspaso' ? m.caja + ' → ' + m.cajaDestino : m.caja, m.tipo === 'Ingreso' ? d(m.monto) : '', m.tipo === 'Egreso' ? d(m.monto) : '',
-        m.tipo === 'Traspaso' || m.tipo === 'Saldo inicial' ? d(m.monto) : '', String(m.documento || ''), m.respaldo ? (/^https:/.test(m.respaldo) ? {v: 'Ver archivo', enlace: m.respaldo, s: 'enlace'} : 'Sí') : (m.tipo === 'Egreso' ? {v: 'FALTA', s: 'alerta'} : '')]);
+        m.tipo === 'Traspaso' || m.tipo === 'Saldo inicial' ? d(m.monto) : '', String(m.documento || ''), m.lote ? 'Planilla' : m.respaldo ? (/^https:/.test(m.respaldo) ? {v: 'Ver archivo', enlace: m.respaldo, s: 'enlace'} : 'Sí') : (m.tipo === 'Egreso' ? {v: 'FALTA', s: 'alerta'} : '')]);
     });
     var u = Math.max(4 + movs.length, 5), totalM = u + 1;
     if (!movs.length) filasM.push(['Sin movimientos en el período']);
@@ -497,7 +582,8 @@ var Nucleo = (function () {
       if (!cs.length) R.push(['Sin movimientos', d(0), {v: 0, s: 'entero'}]);
       R.push([tt('Total ' + tipo.toLowerCase() + 's'), dt(tipo === 'Ingreso' ? r.ingresos : r.egresos, 'SUM(B' + a + ':B' + R.length + ')'), {v: cs.reduce(function (x, c) { return x + c.n; }, 0), f: 'SUM(C' + a + ':C' + R.length + ')', s: 'enteroTotal'}]);
     });
-    var hojas = [{nombre: 'Resumen', filas: R, anchos: [38, 18, 14]}];
+    var hojas = anual ? [] : [{nombre: 'Rendición', filas: rendicion(estado, periodo, movs), anchos: [12, 13, 26, 16, 52, 14], horizontal: false}];
+    hojas.push({nombre: 'Resumen', filas: R, anchos: [38, 18, 14]});
 
     if (anual) {
       var M = [[t('Mes a mes · ' + periodo)], [], ['Mes', 'Ingresos', 'Egresos', 'Resultado'].map(h)];
@@ -521,7 +607,7 @@ var Nucleo = (function () {
         var e = c.mes[anio + '-' + dos(i)];
         fila.push(!e ? '' : e === 'pagado' ? {v: 'P', s: 'pagada'} : e === 'proceso' ? {v: 'E', s: 'proceso'} : e === 'por pagar' ? {v: 'M', s: 'centro'} : {v: 'D', s: 'alerta'});
       }
-      fila.push({v: c.atrasados.length, s: 'entero'}, d(c.deuda), c.alerta ? {v: 'Alerta reglamento', s: 'alerta'} : {v: c.valor <= 0 ? 'Exento' : c.atrasados.length ? 'Atrasado' : c.enProceso ? 'En proceso' : 'Al día', s: 'centro'});
+      fila.push({v: c.atrasados.length, s: 'entero'}, d(c.deuda), c.alerta ? {v: 'Alerta reglamento', s: 'alerta'} : {v: c.valor <= 0 ? 'Exento' : c.sinDatos ? 'Sin datos' : c.atrasados.length ? 'Atrasado' : c.enProceso ? 'En proceso' : 'Al día', s: 'centro'});
       K.push(fila);
     });
     var fk = K.length;
@@ -554,9 +640,9 @@ var Nucleo = (function () {
     return {archivo: 'Rendicion_' + periodo + '.xlsx', nombre: nombre, hojas: hojas};
   }
 
-  return {TABLAS: TABLAS, CAJAS: CAJAS, MESES: MESES, CUOTAS: CUOTAS, CONFIG_INICIAL: CONFIG_INICIAL, CONCEPTOS_INICIALES: CONCEPTOS_INICIALES,
+  return {TABLAS: TABLAS, CAJAS: CAJAS, MESES: MESES, CUOTAS: CUOTAS, CONFIG_INICIAL: CONFIG_INICIAL, CONCEPTOS_INICIALES: CONCEPTOS_INICIALES, CARGOS: CARGOS, meses: meses, rangoTexto: rangoTexto, porCobrarCuerpo: porCobrarCuerpo, aprobados: aprobados,
     sumarMes: sumarMes, rangoMeses: rangoMeses, nombreMes: nombreMes, fechaTexto: fechaTexto, fechaValida: fechaValida, diasEntre: diasEntre, pesos: pesos, plural: plural,
-    enPalabras: enPalabras, config: config, esSi: esSi, nombreDe: nombreDe, cajas: cajas, total: total, resumen: resumen, cuotasDe: cuotasDe, deudasDe: deudasDe, activos: activos,
+    enPalabras: enPalabras, config: config, esSi: esSi, nombreDe: nombreDe, cajas: cajas, total: total, resumen: resumen, norma: norma, buscarPersona: buscarPersona, cuotasDe: cuotasDe, deudasDe: deudasDe, activos: activos,
     repetidas: repetidas, alertas: alertas, recordatorio: recordatorio, publico: publico, comprobante: comprobante, libro: libro};
 })();
 
@@ -668,7 +754,7 @@ var Servicio = (function () {
   function crear(libro, env) {
     function estado() {
       var e = {};
-      ['Config', 'Voluntarios', 'Conceptos', 'Actividades', 'Cobros', 'Movimientos'].forEach(function (t) { e[t] = libro.leer(t); });
+      ['Config', 'Voluntarios', 'Conceptos', 'Actividades', 'Cobros', 'Cuerpo', 'Cargas', 'Movimientos'].forEach(function (t) { e[t] = libro.leer(t); });
       e.Movimientos.forEach(function (m) { m.monto = Number(m.monto) || 0; });
       return e;
     }
@@ -879,12 +965,17 @@ var Servicio = (function () {
           if (x.id === Nucleo.CUOTAS && (f.tipo !== 'Ingreso' || x.activo === 'No')) fallar('Cuotas sociales debe seguir activo como ingreso.');
           x.tipo = f.tipo;
         }
-        if (t === 'Actividades') { x.anio = String(f.anio || ''); if (!/^20\d{2}$/.test(x.anio)) fallar('Indica el año de la actividad.'); }
+        if (t === 'Actividades') { if (nueva) x.ingresos = x.egresos = x.nota = ''; x.anio = String(f.anio || ''); if (!/^20\d{2}$/.test(x.anio)) fallar('Indica el año de la actividad.'); }
         if (t === 'Voluntarios') {
-          x.correo = texto(f.correo, 140);
+          x.correo = texto(f.correo, 140); x.telefono = texto(f.telefono, 20).replace(/[^\d+ ]/g, ''); x.cargo = texto(f.cargo, 60);
           if (x.correo && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x.correo)) fallar('Revisa el correo.');
-          x.desde = String(f.desde || ''); if (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(x.desde)) fallar('Indica desde qué mes paga cuota.');
+          if (x.telefono && x.telefono.replace(/\D/g, '').length < 8) fallar('Revisa el teléfono.');
+          x.desde = String(f.desde || ''); if (x.desde && !/^20\d{2}-(0[1-9]|1[0-2])$/.test(x.desde)) fallar('Revisa el mes desde el que paga cuota.');
+          x.hasta = String(f.hasta || ''); if (x.hasta && (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(x.hasta) || x.hasta < x.desde)) fallar('Revisa el último mes en que paga cuota.');
           x.cuota = f.cuota === '' || f.cuota == null ? '' : /^\d{1,7}$/.test(String(f.cuota)) ? Number(f.cuota) : fallar('La cuota especial debe ser un número.');
+          if (nueva) { x.pagadas = x.parciales = ''; }
+          // «Pagado hasta»: marca de una vez los meses que ya venían pagados.
+          if (f.pagadoHasta) { if (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(f.pagadoHasta) || !x.desde || f.pagadoHasta < x.desde) fallar('El mes pagado debe ser posterior al inicio.'); x.pagadas = Nucleo.rangoMeses(x.desde, f.pagadoHasta).join(','); }
         }
         if (nueva) libro.agregar(t, x); else libro.guardar(t, x);
         anotar(rol, nueva ? 'Agregó a ' + t : 'Editó ' + t, x.id, x.nombre);
@@ -897,15 +988,15 @@ var Servicio = (function () {
         if (c.tipo !== 'Ingreso' || c.id === Nucleo.CUOTAS) fallar('Elige un concepto de ingreso distinto de las cuotas.');
         if (!ids.length) fallar('Elige al menos un voluntario.');
         var nuevos = ids.map(function (id) { return buscar(e.Voluntarios, id, 'el voluntario'); }).filter(function (v) {
-          return !e.Cobros.some(function (x) { return x.voluntario === v.id && x.concepto === c.id && x.actividad === act && x.detalle === det && x.estado !== 'Anulado'; });
-        }).map(function (v) { return {id: env.uuid().slice(0, 13), voluntario: v.id, concepto: c.id, actividad: act, detalle: det, monto: n, creado: env.ahora(), estado: 'Vigente'}; });
+          return !e.Cobros.some(function (x) { return x.voluntario === v.id && x.concepto === c.id && x.actividad === act && (x.origen || x.detalle === det) && x.estado !== 'Anulado'; });
+        }).map(function (v) { return {id: env.uuid().slice(0, 13), voluntario: v.id, concepto: c.id, actividad: act, detalle: det, monto: n, creado: env.ahora(), estado: 'Vigente', abonado: 0, origen: '', corte: ''}; });
         libro.agregarVarios('Cobros', nuevos);
         anotar(rol, 'Asignó cobro', '', c.nombre + ' ' + Nucleo.pesos(n) + ' a ' + Nucleo.plural(nuevos.length, 'persona', 'personas'));
         return {creados: nuevos.length, repetidos: ids.length - nuevos.length};
       },
       anularCobro: function (p) {
         var rol = sesion(p), e = estado(), x = buscar(e.Cobros, p.id, 'el cobro');
-        if (e.Movimientos.some(function (m) { return m.cobro === x.id && (m.estado === 'Aprobado' || m.estado === 'En proceso'); })) fallar('Este cobro ya tiene pagos. Anula primero esos pagos.');
+        if (Number(x.abonado) || e.Movimientos.some(function (m) { return m.cobro === x.id && (m.estado === 'Aprobado' || m.estado === 'En proceso'); })) fallar('Este cobro ya tiene pagos. Anula primero esos pagos.');
         x.estado = 'Anulado'; libro.guardar('Cobros', x); anotar(rol, 'Anuló cobro', x.id, Nucleo.nombreDe(e.Voluntarios, x.voluntario) + ' ' + Nucleo.pesos(x.monto));
         return {};
       },
@@ -940,6 +1031,30 @@ var Servicio = (function () {
         if (nuevos.length) anotar(rol, 'Cargó Excel', lote, origen + ': ' + Nucleo.plural(nuevos.length, 'movimiento', 'movimientos'));
         return {cargados: nuevos.length, saltadas: saltadas};
       },
+      /** Cambia la clasificación de un movimiento sin tocar monto, fecha ni caja. */
+      reclasificar: function (p) {
+        var rol = sesion(p), e = estado(), m = buscar(e.Movimientos, p.id, 'el movimiento'), c = buscar(e.Conceptos, p.concepto, 'el concepto');
+        if (c.tipo !== m.tipo) fallar('El concepto debe ser de ' + m.tipo.toLowerCase() + '.');
+        if ((c.id === Nucleo.CUOTAS) !== (m.concepto === Nucleo.CUOTAS)) fallar('Las cuotas se registran aparte. Anula este movimiento y vuelve a ingresarlo.');
+        m.concepto = c.id; m.actividad = p.actividad ? buscar(e.Actividades, p.actividad, 'la actividad').id : ''; libro.guardar('Movimientos', m);
+        anotar(rol, 'Reclasificó', m.folio, c.nombre);
+        return {};
+      },
+      cuerpoEstado: function (p) {
+        var rol = sesion(p), x = buscar(estado().Cuerpo, p.id, 'el gasto'); x.estado = x.estado === 'Por cobrar' ? 'Recibido' : 'Por cobrar'; libro.guardar('Cuerpo', x);
+        anotar(rol, 'Marcó «' + x.estado + '»', x.id, x.detalle + ' ' + Nucleo.pesos(x.monto)); return {estado: x.estado};
+      },
+      /** Guarda un documento reconocido por Detectar. Volver a subirlo solo agrega lo nuevo. */
+      cargarDoc: function (p) {
+        var rol = sesion(p), e = estado(), d = p.doc || {}, f = CARGAS[d.clase];
+        if (!f || !Object.prototype.hasOwnProperty.call(CARGAS, d.clase)) fallar('Documento desconocido.');
+        if (!/^[0-9a-f-]{36}$/i.test(String(p.lote || ''))) fallar('Vuelve a elegir los archivos.');
+        if ((d.filas || d.personas || []).length > 3000) fallar('El archivo trae demasiadas filas.');
+        var r = f(e, d, rol, p.lote), c = {id: p.lote, fecha: env.ahora(), quien: rol, archivo: texto(d.archivo, 120), clase: d.sub || d.clase, periodo: texto(d.periodo || d.origen || '', 40), numero: Number(d.numero) || '', resumen: texto(d.titulo, 120) + ': ' + r.resumen};
+        if (!e.Cargas.some(function (x) { return x.id === p.lote; })) libro.agregar('Cargas', c);
+        anotar(rol, 'Cargó', p.lote, c.resumen);
+        return r;
+      },
       deshacerCarga: function (p) {
         var rol = sesion(p), e = estado(), l = e.Movimientos.filter(function (m) { return m.lote && m.lote === p.lote && m.estado === 'Aprobado'; });
         if (!l.length) fallar('Esta carga ya no tiene movimientos vigentes.');
@@ -955,6 +1070,110 @@ var Servicio = (function () {
         env.correo({para: v.correo, asunto: 'Pagos pendientes con Tesorería', texto: Nucleo.recordatorio(v, e, env.hoy())});
         anotar(rol, 'Envió recordatorio', v.id, v.nombre);
         return {};
+      }
+    };
+
+    function mesOk(x) { return /^20\d{2}-(0[1-9]|1[0-2])$/.test(String(x)); }
+    function entero(v) { v = Math.round(Number(v)); return v >= 0 && v < 1e9 ? v : fallar('Hay un monto que no se puede leer.'); }
+    function actividadDe(e, nombre, anio) {
+      nombre = texto(nombre, 80); if (!nombre) return '';
+      var a = e.Actividades.filter(function (x) { return Nucleo.norma(x.nombre) === Nucleo.norma(nombre); })[0];
+      if (!a) { a = {id: env.uuid().slice(0, 13), nombre: nombre, anio: /^20\d\d$/.test(String(anio)) ? String(anio) : (/20\d\d/.exec(nombre) || [env.hoy().slice(0, 4)])[0], activo: 'Sí', ingresos: '', egresos: '', nota: ''}; libro.agregar('Actividades', a); e.Actividades.push(a); }
+      return a.id;
+    }
+    function nuevaPersona(nombre) { var v = {}; Nucleo.TABLAS.Voluntarios.forEach(function (k) { v[k] = ''; }); v.id = env.uuid().slice(0, 13); v.nombre = texto(nombre, 140); v.activo = 'Sí'; return v; }
+
+    var CARGAS = {
+      cuotas: function (e, d, rol) {
+        var nuevas = [], cambiadas = [], aus = (d.ausentes && d.ausentes.nombres || []).map(Nucleo.norma);
+        (d.personas || []).forEach(function (p) {
+          var v = Nucleo.buscarPersona(e.Voluntarios, p.nombre).v, es = !v;
+          if (es) { v = nuevaPersona(p.nombre); nuevas.push(v); } else cambiadas.push(v);
+          // La lista oficial manda en cuotas; correo, teléfono y nombre editados aquí se conservan.
+          v.cargo = texto(p.cargo, 60) || v.cargo; v.desde = mesOk(p.desde) ? p.desde : ''; v.hasta = mesOk(p.hasta) ? p.hasta : ''; v.cuota = p.cuota === '' || p.cuota == null ? '' : entero(p.cuota);
+          v.pagadas = (p.pagadas || []).filter(mesOk).join(','); v.parciales = (p.parciales || []).filter(function (x) { return mesOk(x[0]); }).map(function (x) { return x[0] + ':' + entero(x[1]); }).join(',');
+          if (aus.indexOf(Nucleo.norma(p.nombre)) >= 0) v.activo = 'No';
+        });
+        libro.agregarVarios('Voluntarios', nuevas); if (cambiadas.length) libro.guardarVarios('Voluntarios', cambiadas);
+        if (d.cuota) { var c = e.Config.filter(function (x) { return x.clave === 'cuotaMensual'; })[0]; if (c) { c.valor = String(entero(d.cuota)); libro.guardar('Config', c); } else libro.agregar('Config', {clave: 'cuotaMensual', valor: String(entero(d.cuota)), descripcion: ''}); }
+        return {resumen: Nucleo.plural(nuevas.length, 'persona nueva', 'personas nuevas') + ' y ' + cambiadas.length + ' actualizadas', saltadas: []};
+      },
+      cobros: function (e, d) {
+        var act = actividadDe(e, d.actividad, d.anio), c = buscar(e.Conceptos, d.concepto, 'el concepto'), origen = texto(d.origen, 60), corte = Nucleo.fechaValida(String(d.corte)) ? d.corte : '', salt = [], personas = [], nuevos = [], camb = {}, sueltos = [], filas = (d.filas || []).slice();
+        if (d.cobrarResto && d.valor) (d.sinPago || []).forEach(function (n) { filas.push({nombre: n, monto: d.valor, abonado: 0, detalle: ''}); });
+        // Una lista de personas completa registra también a quienes todavía no estaban.
+        (d.lista || []).concat(d.sinPago || []).forEach(function (n) { if (texto(n).split(' ').length > 2 && !Nucleo.buscarPersona(e.Voluntarios, n).v && !Nucleo.buscarPersona(e.Voluntarios, n).opciones.length) { var v = nuevaPersona(n); personas.push(v); e.Voluntarios.push(v); } });
+        filas.forEach(function (f) {
+          var b = Nucleo.buscarPersona(e.Voluntarios, f.nombre), v = b.v;
+          if (!v && !b.opciones.length && texto(f.nombre).split(' ').length > 2) { v = nuevaPersona(f.nombre); personas.push(v); e.Voluntarios.push(v); }
+          if (!v) { salt.push({texto: f.nombre, motivo: b.opciones.length ? 'puede ser ' + b.opciones.map(function (x) { return x.nombre; }).join(' o ') : 'no está en la lista de personas'}); return; }
+          var k = e.Cobros.filter(function (x) { return x.origen === origen && x.voluntario === v.id && x.estado !== 'Anulado'; })[0], es = !k;
+          if (es) { k = {id: env.uuid().slice(0, 13), voluntario: v.id, creado: env.ahora(), estado: 'Vigente', origen: origen}; nuevos.push(k); e.Cobros.push(k); } else if (nuevos.indexOf(k) < 0) camb[k.id] = k;
+          k.concepto = c.id; k.actividad = act; k.detalle = texto(f.detalle, 140); k.monto = entero(f.monto); k.abonado = Math.min(entero(f.abonado), k.monto); k.corte = corte;
+          // Los pagos anteriores a la fecha de la lista ya vienen sumados en ella.
+          e.Movimientos.forEach(function (m) { if (m.cobro === k.id && corte && m.fecha <= corte && m.estado === 'Aprobado') { m.cobro = ''; sueltos.push(m); } });
+        });
+        libro.agregarVarios('Voluntarios', personas); libro.agregarVarios('Cobros', nuevos);
+        camb = Object.keys(camb).map(function (i) { return camb[i]; }); if (camb.length) libro.guardarVarios('Cobros', camb); if (sueltos.length) libro.guardarVarios('Movimientos', sueltos);
+        return {resumen: nuevos.length + ' registros nuevos y ' + camb.length + ' actualizados' + (personas.length ? ', ' + Nucleo.plural(personas.length, 'persona nueva', 'personas nuevas') : ''), saltadas: salt, personas: personas.map(function (v) { return v.nombre; })};
+      },
+      actividad: function (e, d) {
+        var id = actividadDe(e, d.actividad, d.anio), a = e.Actividades.filter(function (x) { return x.id === id; })[0]; a.ingresos = entero(d.ingresos); a.egresos = entero(d.egresos); a.nota = texto(d.nota, 300); libro.guardar('Actividades', a);
+        return {resumen: 'resumen guardado', saltadas: []};
+      },
+      movs: function (e, d, rol, lote) {
+        var nuevos = [], ya = 0, salt = [], vivos = e.Movimientos.filter(function (m) { return m.estado === 'Aprobado'; }), usados = {}, origen = texto(d.archivo, 80), hoy = env.hoy(), folios = {};
+        var pre = function (m) { return {Ingreso: 'ING', Egreso: 'EGR'}[m.tipo] + '-' + m.fecha.slice(0, 4) + '-'; };
+        e.Movimientos.forEach(function (x) { var q = /^(\w{3}-\d{4}-)(\d+)$/.exec(x.folio); if (q) folios[q[1]] = Math.max(folios[q[1]] || 0, Number(q[2])); });
+        (d.filas || []).slice().sort(function (a, b) { return a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : a.n - b.n; }).forEach(function (f) {
+          var m = vacio();
+          try {
+            if (f.tipo !== 'Ingreso' && f.tipo !== 'Egreso') fallar('no indica si es ingreso o egreso');
+            m.tipo = f.tipo; m.fecha = String(f.fecha); if (!Nucleo.fechaValida(m.fecha) || m.fecha < '2015-01-01') fallar('fecha no válida'); if (m.fecha.slice(0, 7) > hoy.slice(0, 7)) fallar('mes futuro');
+            m.monto = monto(f.monto); m.detalle = texto(f.detalle, 300); m.persona = texto(f.persona, 140); m.autoriza = texto(f.autoriza, 60); m.nota = texto(f.nota, 200);
+            var c = buscar(e.Conceptos, f.concepto, 'el concepto'); if (c.tipo !== m.tipo) fallar('el concepto no corresponde al tipo'); m.concepto = c.id;
+            var v = null;
+            if (m.tipo === 'Ingreso' && f.nombre) {
+              v = Nucleo.buscarPersona(e.Voluntarios, f.nombre).v;
+              // «Vol. Nora» no basta por sí solo; con quien rinde («Nora Silva») sí.
+              if (!v) { var q = Nucleo.buscarPersona(e.Voluntarios, m.persona).v; if (q && Nucleo.norma(q.nombre).indexOf(Nucleo.norma(f.nombre).split(' ')[0]) >= 0) v = q; }
+            }
+            if (v) m.voluntario = v.id;
+            // Ya cargado: misma planilla subida antes, o el mismo movimiento registrado a mano ese mes.
+            var igual = vivos.filter(function (x) { return !usados[x.id] && x.tipo === m.tipo && x.monto === m.monto && x.fecha.slice(0, 7) === m.fecha.slice(0, 7) && (x.lote ? x.fecha === m.fecha && x.detalle === m.detalle : x.fecha === m.fecha || (m.voluntario && x.voluntario === m.voluntario)); })[0];
+            if (igual) { usados[igual.id] = 1; ya++; return; }
+            if (v && c.id === Nucleo.CUOTAS) m.meses = (f.meses || []).filter(mesOk).join(',');
+            m.actividad = actividadDe(e, f.actividad, m.fecha.slice(0, 4));
+            if (v && c.id !== Nucleo.CUOTAS) { var k = Nucleo.deudasDe(v, e, hoy).cobros.filter(function (y) { var q = e.Cobros.filter(function (z) { return z.id === y.id; })[0]; return y.concepto === c.id && y.actividad === m.actividad && y.saldo >= m.monto && m.fecha > (q.corte || '0'); })[0]; if (k) m.cobro = k.id; }
+            m.caja = 'Banco'; m.medio = 'Según planilla'; m.lote = lote; m.periodo = texto(d.periodo, 10); m.solicitud = lote + ':' + f.n; m.estado = 'Aprobado'; m.creadoPor = rol + ' · ' + origen; m.resuelto = env.ahora(); m.resueltoPor = rol;
+            var pf = pre(m); folios[pf] = (folios[pf] || 0) + 1; m.folio = pf + ('000' + folios[pf]).slice(-4);
+            e.Movimientos.push(m); nuevos.push(m);
+          } catch (x) { if (!x.visible) throw x; salt.push({texto: 'Fila ' + f.n + ', ' + texto(f.detalle, 60), motivo: x.message}); }
+        });
+        libro.agregarVarios('Movimientos', nuevos);
+        return {resumen: Nucleo.plural(nuevos.length, 'movimiento nuevo', 'movimientos nuevos') + (ya ? ', ' + ya + ' ya estaban' : ''), cargados: nuevos.length, ya: ya, saltadas: salt};
+      },
+      apertura: function (e, d, rol, lote) {
+        if (!mesOk(d.mes)) fallar('No se entiende el mes del saldo.');
+        var cp = d.compania && e.Config.filter(function (x) { return x.clave === 'compania'; })[0]; if (cp && cp.valor === Nucleo.CONFIG_INICIAL[0][1]) { cp.valor = texto(d.compania, 100); libro.guardar('Config', cp); }
+        if (e.Movimientos.some(function (m) { return m.tipo === 'Saldo inicial' && m.estado === 'Aprobado'; })) return {resumen: 'ya había un saldo inicial y no se cambió', saltadas: []};
+        // El saldo informado es a fin de mes: se descuenta lo ya cargado hasta esa fecha para obtener el punto de partida.
+        var fin = Nucleo.sumarMes(d.mes, 1) + '-01', neto = Nucleo.total(Nucleo.cajas(e, fin)), l = Nucleo.aprobados(e).map(function (m) { return m.fecha; }).sort(), primero = l[0] && l[0] < fin ? l[0].slice(0, 7) + '-01' : fin, m = vacio(), v = entero(d.saldo) - neto;
+        if (v <= 0) fallar('El saldo informado no alcanza para los movimientos cargados.');
+        m.tipo = 'Saldo inicial'; m.fecha = primero; m.monto = v; m.caja = 'Banco'; m.medio = 'Según planilla'; m.detalle = 'Calculado para cuadrar con el saldo informado de ' + Nucleo.nombreMes(d.mes) + ': ' + Nucleo.pesos(d.saldo); m.lote = lote; m.solicitud = lote + ':0'; m.estado = 'Aprobado'; m.folio = 'INI-' + primero.slice(0, 4) + '-0001'; m.creadoPor = m.resueltoPor = rol; m.resuelto = env.ahora();
+        libro.agregar('Movimientos', m);
+        return {resumen: 'saldo de partida ' + Nucleo.pesos(v), saltadas: []};
+      },
+      cuerpo: function (e, d) {
+        var nuevos = [], usados = {};
+        (d.filas || []).forEach(function (f) {
+          if (!Nucleo.fechaValida(String(f.fecha))) return; var mt = monto(f.monto), det = texto(f.detalle, 200);
+          var y = e.Cuerpo.filter(function (x) { return !usados[x.id] && x.fecha === f.fecha && Number(x.monto) === mt && Nucleo.norma(x.detalle) === Nucleo.norma(det); })[0];
+          if (y) { usados[y.id] = 1; if (f.estado === 'Recibido' && y.estado !== 'Recibido') { y.estado = 'Recibido'; libro.guardar('Cuerpo', y); } return; }
+          nuevos.push({id: env.uuid().slice(0, 13), fecha: f.fecha, rinde: texto(f.rinde, 80), autoriza: texto(f.autoriza, 60), detalle: det, monto: mt, estado: f.estado === 'Recibido' ? 'Recibido' : 'Por cobrar'});
+        });
+        libro.agregarVarios('Cuerpo', nuevos);
+        return {resumen: Nucleo.plural(nuevos.length, 'gasto nuevo', 'gastos nuevos'), saltadas: []};
       }
     };
 

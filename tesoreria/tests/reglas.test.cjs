@@ -3,7 +3,7 @@ const N = require('../src/nucleo.js'), Servicio = require('../src/servicio.js');
 const JPG = '/9j/4AAQSkZJRgABAQ==', HOY = '2026-12-21';
 
 function montar() {
-  const datos = {Config: [{clave: 'cuotaMensual', valor: '5000'}], Movimientos: [], Cobros: [], Bitacora: [], Actividades: [{id: 'cena', nombre: 'Cena 2026', anio: '2026', activo: 'Sí'}],
+  const datos = {Config: [{clave: 'cuotaMensual', valor: '5000'}], Movimientos: [], Cobros: [], Cuerpo: [], Cargas: [], Bitacora: [], Actividades: [{id: 'cena', nombre: 'Cena 2026', anio: '2026', activo: 'Sí'}],
     Conceptos: N.CONCEPTOS_INICIALES.map(c => ({id: c[0], nombre: c[1], tipo: c[2], activo: 'Sí'})),
     Voluntarios: [{id: 'v1', nombre: 'Ana Pérez', correo: 'ana@ejemplo.cl', desde: '2026-08', cuota: '', activo: 'Sí'}, {id: 'v2', nombre: 'Luis Soto', correo: '', desde: '2026-12', cuota: '', activo: 'Sí'}]};
   const correos = [], archivos = [], ses = {}, lim = {}; let falla = false;
@@ -16,7 +16,7 @@ function montar() {
   return {datos, correos, archivos, ok, mal, cortarCorreo: () => { falla = true; }, token: () => ok({op: 'entrar', clave: 'buena'}).token};
 }
 const cuota = (x = {}) => ({op: 'enviar', clase: 'cuota', voluntario: 'v1', solicitud: crypto.randomUUID(), medio: 'Efectivo', recibe: 'protesorero', fecha: HOY, meses: ['2026-08', '2026-09'], ...x});
-const compra = (x = {}) => ({op: 'enviar', clase: 'compra', voluntario: 'v1', solicitud: crypto.randomUUID(), fecha: HOY, monto: '15990', documento: '00123', concepto: 'aseo', archivo: {base64: JPG}, ...x});
+const compra = (x = {}) => ({op: 'enviar', clase: 'compra', voluntario: 'v1', solicitud: crypto.randomUUID(), fecha: HOY, monto: '15990', documento: '00123', concepto: 'supermercado', archivo: {base64: JPG}, ...x});
 
 test('tres meses atrasados activan la alerta; el mes en curso no cuenta como atraso', () => {
   const t = montar(), e = {...t.datos}, c = N.cuotasDe(e.Voluntarios[0], e, HOY);
@@ -54,7 +54,7 @@ test('sin sesión no se administra; los intentos de clave se limitan', () => {
 });
 test('la vista pública no entrega nombres, correos ni códigos', () => {
   const t = montar(); t.ok(cuota()); const tk = t.token(); t.ok({op: 'resolver', token: tk, id: t.datos.Movimientos[0].id, aprobar: true, caja: 'Efectivo tesorero'});
-  t.ok({op: 'registrar', token: tk, solicitud: crypto.randomUUID(), tipo: 'Egreso', concepto: 'aseo', persona: 'Proveedor Reservado', detalle: 'Detalle privado', caja: 'Efectivo tesorero', monto: '2000', fecha: HOY});
+  t.ok({op: 'registrar', token: tk, solicitud: crypto.randomUUID(), tipo: 'Egreso', concepto: 'supermercado', persona: 'Proveedor Reservado', detalle: 'Detalle privado', caja: 'Efectivo tesorero', monto: '2000', fecha: HOY});
   const s = JSON.stringify(t.ok({op: 'publico'})); assert.doesNotMatch(s, /Ana|Pérez|ejemplo\.cl|AAAA|Reservado|privado|drive/);
   const mia = JSON.stringify(t.ok({op: 'miCuenta', voluntario: 'v2'})); assert.doesNotMatch(mia, /Ana|ana@/);
   const lista = t.ok({op: 'voluntarios'}).lista; assert.deepEqual(Object.keys(lista[0]), ['id', 'nombre']);
@@ -70,7 +70,7 @@ test('fechas futuras o imposibles y montos con puntos se rechazan', () => { cons
 test('monto en palabras', () => { for (const [n, s] of [[1, 'un peso'], [5000, 'cinco mil pesos'], [21000, 'veintiún mil pesos'], [31001, 'treinta y un mil un pesos'], [1000000, 'un millón de pesos'], [2150300, 'dos millones ciento cincuenta mil trescientos pesos']]) assert.equal(N.enPalabras(n), s); });
 
 test('cenas y talonarios: se asignan una vez, admiten abonos y no se pagan de más', () => {
-  const t = montar(), tk = t.token(), c = {op: 'cobrar', token: tk, voluntarios: ['v1', 'v2'], concepto: 'cena-pago', actividad: 'cena', monto: '14000', detalle: ''};
+  const t = montar(), tk = t.token(), c = {op: 'cobrar', token: tk, voluntarios: ['v1', 'v2'], concepto: 'cenas', actividad: 'cena', monto: '14000', detalle: ''};
   assert.equal(t.ok(c).creados, 2); assert.equal(t.ok(c).creados, 0); const id = t.datos.Cobros[0].id, deuda = () => N.deudasDe(t.datos.Voluntarios[0], t.datos, HOY);
   assert.equal(deuda().total, 34000); const pago = x => ({op: 'enviar', clase: 'cobro', voluntario: 'v1', cobro: id, monto: '4000', medio: 'Efectivo', fecha: HOY, solicitud: crypto.randomUUID(), ...x});
   t.mal(pago({monto: '14001'}), /máximo/); t.mal(pago({voluntario: 'v2'}), /ya no existe/); const m = t.ok(pago()).id; assert.equal(deuda().otras, 10000); assert.equal(deuda().cobros[0].proceso, 4000);
@@ -95,11 +95,11 @@ test('Excel con hojas Ingresos y Egresos: reconoce títulos, ignora totales y no
 });
 test('Excel con columnas Ingreso y Egreso en la misma hoja, o tipo por fila', () => {
   const t = montar(), x = interpretar(t, [{nombre: 'Libro', filas: [['Fecha', 'Detalle', 'Ingreso', 'Egreso', 'Saldo'], ['2026-01-02', 'Rifa', 50000, '', 50000], ['2026-01-03', 'Hielo', '', '3.500', 46500]]}]).r.filas;
-  assert.deepEqual(x.map(f => [f.tipo, f.monto, f.concepto]), [['Ingreso', 50000, 'talonarios'], ['Egreso', 3500, 'bebidas']]);
+  assert.deepEqual(x.map(f => [f.tipo, f.monto, f.concepto]), [['Ingreso', 50000, 'bonos'], ['Egreso', 3500, 'bebidas']]);
   const y = interpretar(t, [{nombre: 'Hoja1', filas: [['Fecha', 'Tipo', 'Concepto', 'Monto'], ['2026-01-02', 'EGRESO', 'Flores para funeral', 9000], ['2026-01-02', '', 'Rifa', 9000]]}]).r; assert.equal(y.filas[0].concepto, '+'); assert.equal(y.filas[0].nuevo, 'Flores para funeral'); assert.match(y.filas[1].problema, /ingreso o egreso/);
 });
 test('un pago de cena en el Excel descuenta el cobro de esa persona', () => {
-  const t = montar(), tk = t.token(); t.ok({op: 'cobrar', token: tk, voluntarios: ['v2'], concepto: 'cena-pago', actividad: 'cena', monto: '14000', detalle: ''});
+  const t = montar(), tk = t.token(); t.ok({op: 'cobrar', token: tk, voluntarios: ['v2'], concepto: 'cenas', actividad: 'cena', monto: '14000', detalle: ''});
   const r = interpretar(t, [{nombre: 'Ingresos', filas: [['Fecha', 'Concepto', 'Nombre', 'Monto'], ['2026-12-01', 'Pago de cena', 'Luis Soto', 14000], ['2026-12-02', 'Pago de cena', 'Luis Soto', 14000]]}]).r;
   assert.ok(r.filas[0].cobro); assert.equal(r.filas[1].cobro, undefined); assert.equal(cargar(t, r, crypto.randomUUID(), tk).cargados, 2); assert.equal(N.deudasDe(t.datos.Voluntarios[1], t.datos, HOY).total, 0);
 });
@@ -108,4 +108,44 @@ test('una cuota sin mes, con nombre ambiguo o monto que no calza no descuenta de
   t.datos.Voluntarios.push({id: 'v3', nombre: 'Ana Pérez Soto', correo: '', desde: '2026-11', cuota: '', activo: 'Sí'});
   const f = interpretar(t, [{nombre: 'Ingresos', filas: [['Fecha', 'Concepto', 'Nombre', 'Monto'], ['2026-12-01', 'Cuota', 'Luis Soto', 5000], ['2026-12-01', 'Cuota', 'Eva Díaz', 5000], ['2026-12-01', 'Cuota', 'Ana Pérez Soto', 7000]]}]).r.filas;
   assert.deepEqual(f[0].meses, ['2026-12']); assert.match(f[0].avisos[0], /más antiguos/); assert.equal(f[1].voluntario, ''); assert.deepEqual(f[1].meses, []); assert.match(f[2].avisos[0], /múltiplo/);
+});
+
+// ---------- Formatos de la compañía, con datos inventados ----------
+const D = require('../src/detectar.js'), Xlsx = require('../src/xlsx.js');
+const libro = (x = {}) => ({nombre: 'Resumen', filas: [[''], ['Rendición Mensual '], [], ['PERIODO: ', 'Del 1 a 30 de Septiembre del 2025', '', '', 'RENDICION N°:', 16], [], ['', 'Fecha', 'Rinde', 'Autoriza', 'Detalle', 'Valor'], [],
+  ['EGRESOS', '2025-09-02', 'Ana Pérez', 'Dirección', 'Aseo cuartel', 30000], ['', '2025-08-30', 'Luis Soto', 'Capitanía', 'Reparación B-1', 5000], ['', '', '', '', 'Comisión Mantención Cuenta Corriente', 16000], ['', '', '', '', 'Comisión Transferencia', ''], ['', 'Total Egresos', '', '', '', x.total || 51000], ['Observaciones : '],
+  [], ['INGRESOS', '2025-09-05', 'Tesorero', '', 'Cuotas sociales Vol. Ana P. Ago-26 a Sep-26', 10000], ['', '2025-09-06', 'Tesorero', '', 'Ingresos "Bonos de Cooperación" Vol. Luis Soto', 50000], ['', 'Total Ingresos', '', '', '', 60000], ['Observaciones : '], ['Total Movimiento Financiero Mensual', '', '', '', '', 9000]]});
+const vacio = {Voluntarios: [], Cargas: [], Movimientos: []}, doc = (t, tk, d, lote = crypto.randomUUID()) => t.ok({op: 'cargarDoc', token: tk, lote, doc: d});
+test('caja mensual: reconoce período, cuadra totales y contabiliza en su mes', () => {
+  const d = D.caja(libro(), 'x.xlsm'); assert.deepEqual([d.periodo, d.numero, d.filas.length, d.descuadre], ['2025-09', 16, 5, undefined]);
+  assert.deepEqual(d.filas.map(f => f.concepto), ['supermercado', 'material-mayor', 'comisiones', 'cuotas', 'bonos']); assert.equal(d.filas[1].fecha, '2025-09-01'); assert.match(d.filas[1].nota, /30-08-2025/); assert.equal(d.filas[2].fecha, '2025-09-30'); assert.match(d.avisos.join(), /Sin monto/);
+  assert.equal(D.caja(libro({total: 52000}), 'x').descuadre, true);
+  const t = montar(), tk = t.token(); assert.equal(doc(t, tk, d).cargados, 5); assert.equal(doc(t, tk, d).cargados, 0); assert.equal(N.total(N.cajas(t.datos)), 9000);
+  assert.deepEqual(N.cuotasDe(t.datos.Voluntarios[0], t.datos, HOY).atrasados, ['2026-10', '2026-11']); assert.deepEqual(N.meses(t.datos, HOY).faltan.length, 14);
+  const l = N.libro(t.datos, '2025-09', HOY); assert.equal(l.hojas[0].nombre, 'Rendición'); const otra = D.caja({nombre: 'Rendición', filas: l.hojas[0].filas.map(f => f.map(c => c && typeof c === 'object' ? c.v : c))}, 'y'); assert.deepEqual([otra.periodo, otra.numero, otra.descuadre, otra.filas.length], ['2025-09', 16, undefined, 5]);
+});
+test('cuotas: meses pagados, parciales, exentos y cuota rebajada', () => {
+  const ms = N.rangoMeses('2026-01', '2026-12').map(m => m + '-01'), h = {nombre: 'Cuotas Sociales al 23-Nov-2026', filas: [['Cuota', 1000], ['N°', 'Cargo', 'Nombre', 'Apellido Paterno', 'Apellido Materno', ...ms],
+    [1, 'Director', 'Eva', 'Mora', 'Paz', ...Array(9).fill(1000), 0, 0, 0], [2, 'Voluntario', 'Iván', 'Ríos', 'Gil', 'N/A', 'N/A', ...Array(3).fill(800), 400, ...Array(6).fill(0)], [3, 'Insigne', 'Olga', 'Vera', 'Luz', ...Array(4).fill(1000), ...Array(8).fill('N/A')]]}, d = D.cuotas(h, 'c.xlsx');
+  const t = montar(); t.datos.Voluntarios = []; doc(t, t.token(), d); const c = t.datos.Voluntarios.map(v => N.cuotasDe(v, t.datos, HOY));
+  assert.deepEqual(c.map(x => [x.atrasados.length, x.deuda]), [[2, 2000], [6, 800 * 5 + 400], [0, 0]]); assert.equal(t.datos.Voluntarios[0].cargo, 'Director');
+});
+test('cena con estado: «Cancelado» es pagado; un pago posterior a la lista descuenta la deuda', () => {
+  const d = D.pagos({nombre: '2025', filas: [['CENA ANIVERSARIO 2025'], [], ['N°', 'Nombre', 'Monto', 'Estado'], [1, 'Ana Pérez', 10000, 'Deudor'], [2, 'Luis Soto', 10000, 'Cancelado'], [3, 'Eva Rara', '', 'Deudor'], ['Actualizado al :  1 de Agosto de 2025']]}, 'cena.xlsx');
+  assert.deepEqual([d.concepto, d.corte, d.filas.length], ['cenas', '2025-08-01', 2]); assert.match(d.avisos.join(), /Eva Rara/); const t = montar(), tk = t.token(); doc(t, tk, d); const debe = () => N.deudasDe(t.datos.Voluntarios[0], t.datos, HOY).otras; assert.equal(debe(), 10000);
+  const m = f => ({clase: 'movs', sub: 'caja', periodo: '2025-08', filas: [{n: 1, tipo: 'Ingreso', fecha: f, monto: 10000, concepto: 'cenas', actividad: 'Cena aniversario 2025', detalle: 'Cena Aniversario 2025 Vol. Ana P.', nombre: 'Ana P.'}]});
+  doc(t, tk, m('2025-07-20')); assert.equal(debe(), 10000, 'un pago anterior ya estaba considerado en la lista'); doc(t, tk, m('2025-08-07')); assert.equal(debe(), 0);
+});
+test('no adivina cuando un nombre calza con dos personas', () => {
+  const l = ['Pedro Carlos Rojas Rey', 'Pedro Emilio Rojas Lillo', 'Mario Antonio Campos Mena', 'Mario Antonio Campos Campos', 'Nora Alicia Silva Rey', 'Nora Andrea Gálvez Solís'].map((nombre, id) => ({id, nombre})), b = x => { const r = N.buscarPersona(l, x); return r.v ? r.v.id : r.opciones.length; };
+  assert.deepEqual(['Pedro Carlos R.', 'Mario C. C.', 'Mario Campos M.', 'Nora S.', 'Nora Galves'].map(b), [0, 3, 2, 4, 5]); assert.equal(N.buscarPersona(l, 'Pedro Rojas').v, null); assert.equal(N.buscarPersona(l, 'Pedro Rojas').opciones.length, 2); assert.equal(N.buscarPersona(l, 'Pedro').v, null);
+});
+test('el saldo informado fija el punto de partida y el libro omite meses que ya tienen caja', () => {
+  const t = montar(), tk = t.token(); doc(t, tk, D.caja(libro(), 'x')); assert.match(doc(t, tk, {clase: 'apertura', mes: '2025-09', saldo: 109000}).resumen, /100\.000/); assert.equal(N.total(N.cajas(t.datos)), 109000); assert.match(doc(t, tk, {clase: 'apertura', mes: '2025-09', saldo: 5}).resumen, /ya había/);
+  const h = {nombre: 'Carga de datos', filas: [['Ítem', 'Mes', 'Año', 'Clase movimiento', 'Concepto', 'Tipo movimiento', 'Fecha transacción', 'Monto', 'Detalle'], [1, 'Agosto', 2025, 'Real', 'Gas', 'Egresos', '', -9000, 'Gas 15 kg'], [2, 'Agosto', 2025, 'Presupuesto', 'Gas', 'Egresos', '', -500, 'x'], [3, 'Septiembre', 2025, 'Real', 'Gas', 'Egresos', '', -700, 'y']]};
+  const r = D.ordenar(D.libroDatos(h, 'e'), [], [], t.datos, HOY).docs[0]; assert.equal(r.filas.length, 1); assert.equal(r.filas[0].fecha, '2025-08-31'); assert.equal(r.filas[0].concepto, 'gas');
+});
+test('registrar persona: datos, meses ya pagados y validaciones', () => {
+  const t = montar(), tk = t.token(), f = x => ({op: 'ficha', token: tk, tabla: 'Voluntarios', ficha: {nombre: 'Nueva Persona', cargo: 'Voluntaria', telefono: '+56 9 1234 5678', desde: '2026-01', pagadoHasta: '2026-10', cuota: '', activo: 'Sí', ...x}});
+  t.mal(f({telefono: '12'}), /teléfono/); t.mal(f({hasta: '2025-01'}), /último mes/); t.ok(f()); t.mal(f(), /Ya existe/); assert.deepEqual(N.cuotasDe(t.datos.Voluntarios.at(-1), t.datos, HOY).atrasados, ['2026-11']);
 });

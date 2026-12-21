@@ -88,8 +88,8 @@ var Importar = (function () {
     var s = String(v || '').toLowerCase(), l = [], m, re = /(\d{4})-(\d{2})(?:-\d{2})?/g;
     while ((m = re.exec(s))) l.push(m[1] + '-' + m[2]);
     if (l.length) return l;
-    var partes = [], r2 = /\b(enero|ene|febrero|feb|marzo|mar|abril|abr|mayo|may|junio|jun|julio|jul|agosto|ago|septiembre|setiembre|sept|sep|set|octubre|oct|noviembre|nov|diciembre|dic)\b\.?(?:\s*(?:de|del|-|\/)?\s*(20\d{2}))?/g, ult = String(anio);
-    while ((m = r2.exec(s))) partes.push({mes: mesDe(m[1]), anio: m[2] || '', fin: r2.lastIndex, ini: m.index});
+    var partes = [], r2 = /\b(enero|ene|febrero|feb|marzo|mar|abril|abr|mayo|may|junio|jun|julio|jul|agosto|ago|septiembre|setiembre|sept|sep|set|octubre|oct|noviembre|nov|diciembre|dic)\b\.?(?:\s*(?:de|del|-|\/)?\s*(20\d{2}|\d{2}(?!\d)))?/g, ult = String(anio);
+    while ((m = r2.exec(s))) partes.push({mes: mesDe(m[1]), anio: m[2] ? (m[2].length === 2 ? '20' + m[2] : m[2]) : '', fin: r2.lastIndex, ini: m.index});
     for (var i = partes.length - 1; i >= 0; i--) { if (partes[i].anio) ult = partes[i].anio; else partes[i].anio = ult; }
     partes.forEach(function (p, i) {
       var ym = p.anio + '-' + dos(p.mes), pre = partes[i - 1];
@@ -106,8 +106,8 @@ var Importar = (function () {
     documento: /^(n (de )?(boleta|documento|doc|factura|comprobante)|no? (boleta|documento)|num|numero|boleta|documento|factura|folio|comprobante|recibo)/, caja: /^(caja|medio|forma|modo|metodo|via)/, actividad: /^(actividad|evento|beneficio|proyecto)/, meses: /^(mes|meses|cuotas? pagadas?|periodo)( |$)/
   };
   var CLAVES = {
-    Ingreso: [[/cuota/, 'cuotas'], [/puerta|entrada/, 'entradas'], [/cerveza|barra|bebida|bar |trago|quiosco/, 'barra'], [/talonario|rifa|numero/, 'talonarios'], [/bingo|carton/, 'bingo'], [/cena|adhesion/, 'cena-pago'], [/donacion|aporte|colaboracion/, 'donaciones']],
-    Egreso: [[/imprenta|impresion|talonario|carton/, 'imprenta'], [/premio/, 'premios'], [/cerveza|bebida|trago|licor|hielo/, 'bebidas'], [/carne|comida|aliment|pan |supermercado|verdura|pollo|colacion|cena/, 'alimentacion'], [/aseo|limpieza|cloro|mantencion/, 'aseo'], [/arriendo|servicio|amplific|musica|luz|agua|gas |internet/, 'servicios'], [/material|equipo|herramienta|guante|manguera|repuesto/, 'materiales']]
+    Ingreso: [[/cuota/, 'cuotas'], [/puerta|entrada/, 'entradas'], [/cerveza|barra|bebida|bar |trago|quiosco/, 'barra'], [/talonario|rifa|numero|bono/, 'bonos'], [/bingo|carton/, 'bingo'], [/cena|adhesion/, 'cenas'], [/donacion|aporte|colaboracion|alcancia/, 'campanas']],
+    Egreso: [[/imprenta|impresion|talonario|carton/, 'imprenta'], [/premio/, 'premios'], [/cerveza|bebida|trago|licor|hielo/, 'bebidas'], [/carne|comida|aliment|pan |supermercado|verdura|pollo|colacion|cena/, 'alimentacion'], [/aseo|limpieza|cloro/, 'supermercado'], [/arriendo|servicio|amplific|musica|luz|agua|gas |internet/, 'servicios'], [/material|equipo|herramienta|guante|manguera|repuesto/, 'material-menor']]
   };
   function cabecera(filas) {
     var mejor = {puntos: 0, fila: 0, mapa: {}};
@@ -199,6 +199,6 @@ var Importar = (function () {
     return [hoja('Ingresos', [[f('2026-01-10'), 'Cuotas sociales', '', 'Nombre Apellido', '', d(5000), 'Banco', 'enero 2026'], [f('2026-12-05'), 'Venta de barra', 'Cena 2026', '', 'Venta de cerveza', d(120000), 'Efectivo', '']], ['Fecha', 'Concepto', 'Actividad', 'Persona', 'Detalle', 'Monto', 'Caja', 'Meses de cuota']),
       hoja('Egresos', [[f('2026-12-03'), 'Alimentación', 'Cena 2026', 'Supermercado', 'Carne y ensaladas', d(85990), 'Banco', '0012345']], ['Fecha', 'Concepto', 'Actividad', 'Proveedor', 'Detalle', 'Monto', 'Caja', 'N.º de boleta'])];
   }
-  return {leer: leer, preparar: preparar, interpretar: interpretar, plantilla: plantilla, monto: monto, fecha: fecha, meses: meses, csv: csv, COLUMNAS: Object.keys(COLUMNAS), cabecera: cabecera};
+  return {norma: norma, persona: persona, mesDe: mesDe, leer: leer, preparar: preparar, interpretar: interpretar, plantilla: plantilla, monto: monto, fecha: fecha, meses: meses, csv: csv, COLUMNAS: Object.keys(COLUMNAS), cabecera: cabecera};
 })();
 if (typeof module !== 'undefined') { var Nucleo = require('./nucleo.js'); module.exports = Importar; }

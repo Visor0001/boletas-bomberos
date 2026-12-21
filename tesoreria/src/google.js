@@ -18,7 +18,7 @@ function doGet() { return ContentService.createTextOutput(JSON.stringify({ok: tr
 function doPost(e) {
   var r;
   try {
-    var p = JSON.parse(e.postData.contents), lectura = /^(publico|miCuenta|admin)$/.test(p.op), candado = LockService.getScriptLock();
+    var p = JSON.parse(e.postData.contents), lectura = /^(publico|voluntarios|miCuenta|admin)$/.test(p.op), candado = LockService.getScriptLock();
     if (!props_().getProperty('LIBRO_ID')) r = {ok: false, error: 'Tesorería todavía no termina de activar el sistema.'};
     else if (!lectura && !candado.tryLock(30000)) r = {ok: false, error: 'Hay otro envío en proceso. Espera unos segundos y reintenta.'};
     else try { r = servicio_().atender(p); SpreadsheetApp.flush(); } finally { if (!lectura) candado.releaseLock(); }
@@ -41,15 +41,23 @@ function libro_() {
         cols.forEach(function (k, i) {
           var v = f[i];
           if (v instanceof Date) v = Utilities.formatDate(v, ZONA, k === 'desde' ? 'yyyy-MM' : k === 'fecha' && t === 'Movimientos' ? 'yyyy-MM-dd' : 'yyyy-MM-dd HH:mm');
-          o[k] = k === 'monto' || (k === 'cuota' && v !== '') ? Number(v) : String(v);
+          o[k] = k === 'monto' || (t === 'Voluntarios' && k === 'cuota' && v !== '') ? Number(v) : String(v);
         });
         return o;
       });
     },
-    agregar: function (t, f) {
-      var h = hoja(t), n = h.getLastRow() + 1;
-      if (n > h.getMaxRows()) h.insertRowsAfter(h.getMaxRows(), 200);
-      h.getRange(n, 1, 1, Nucleo.TABLAS[t].length).setValues(fila(t, f));
+    agregar: function (t, f) { this.agregarVarios(t, [f]); },
+    agregarVarios: function (t, fs) {
+      if (!fs.length) return;
+      var h = hoja(t), n = h.getLastRow() + 1, falta = n + fs.length - 1 - h.getMaxRows();
+      if (falta > 0) h.insertRowsAfter(h.getMaxRows(), falta + 200);
+      h.getRange(n, 1, fs.length, Nucleo.TABLAS[t].length).setValues(fs.map(function (f) { return fila(t, f)[0]; }));
+    },
+    guardarVarios: function (t, fs) {
+      // Se reescribe la tabla completa de una vez: con cientos de filas es mucho más rápido que una por una.
+      var por = {}, todas = this.leer(t), clave = Nucleo.TABLAS[t][0];
+      fs.forEach(function (f) { por[f[clave]] = f; });
+      hoja(t).getRange(2, 1, todas.length, Nucleo.TABLAS[t].length).setValues(todas.map(function (f) { return fila(t, por[f[clave]] || f)[0]; }));
     },
     guardar: function (t, f) {
       var h = hoja(t), clave = f[Nucleo.TABLAS[t][0]], ids = h.getRange(2, 1, h.getLastRow() - 1, 1).getValues();
@@ -81,11 +89,6 @@ function servicio_() {
   var cache = CacheService.getScriptCache();
   return Servicio.crear(libro_(), {
     hoy: function () { return ahora_('yyyy-MM-dd'); }, ahora: function () { return ahora_(); }, uuid: function () { return Utilities.getUuid(); },
-    codigo: function () {
-      var A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', b = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, Utilities.getUuid() + Utilities.getUuid()), s = '';
-      for (var i = 0; i < 8; i++) s += (i === 4 ? '-' : '') + A[((b[i * 2] + 256) % 256 * 256 + (b[i * 2 + 1] + 256) % 256) % 31];
-      return s;
-    },
     guardarArchivo: function (a) { return carpeta_(['Respaldos', a.fecha.slice(0, 4), a.fecha.slice(0, 7)]).createFile(Utilities.newBlob(Utilities.base64Decode(a.base64), a.mime, a.nombre)).getUrl(); },
     correo: correo_, comprobantePdf: comprobantePdf_, registrarError: function (x) { console.error(x && x.stack || String(x)); },
     sesion: {

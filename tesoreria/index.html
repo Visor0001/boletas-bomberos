@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tesorería de la compañía</title>
-<meta name="claude:search" content="Sistema de tesorería para una compañía de bomberos, en español: libro de ingresos y egresos, cuotas sociales, actividades como cenas y bingos, boletas con foto, comprobantes y rendición en Excel. Tiene una vista pública de cuentas, una cuenta personal con código y un modo administrador para aprobar pagos. Aplicación web roja y blanca con gráfico de barras, tablas y formularios. También: control de caja, rendición de gastos, treasurer app.">
+<meta name="claude:search" content="Sistema de tesorería para una compañía de bomberos, en español: libro de ingresos y egresos, cuotas sociales, actividades como cenas y bingos, boletas con foto, comprobantes y rendición en Excel. Cada voluntario elige su nombre y ve sus deudas; hay una vista pública de cuentas y un modo administrador con clave para aprobar pagos y subir un Excel. Aplicación web roja y blanca con gráfico de barras, tablas y formularios. También: control de caja, rendición de gastos, treasurer app.">
+<meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#a3161e">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -12,12 +13,12 @@
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
-<p id="demo" class="demo" hidden><span>Demostración con datos ficticios. Entra con el código <b>DEMO-0002</b> o la clave <b>tesorero-demo</b>.</span> <button type="button" data-a="reiniciar" class="enlace">Reiniciar datos</button></p>
+<p id="demo" class="demo" hidden><span>Demostración con nombres y datos ficticios. Clave de administrador: <b>tesorero-demo</b></span> <button type="button" data-a="reiniciar" class="enlace">Reiniciar datos</button></p>
 <header class="barra">
-  <a class="marca" href="#cuentas"><svg viewBox="0 0 40 44" aria-hidden="true"><path d="M20 1 37 6v17c0 11-9 17-17 20C12 40 3 34 3 23V6Z" fill="var(--rojo)"/><path d="M20 10c1 5 7 7 7 14a7 7 0 0 1-14 0c0-3 2-5 3-7 1 2 2 2 2 2 1-3 0-6 2-9Z" fill="#fff"/></svg><span><b>Tesorería</b><small id="compania">Compañía de Bomberos</small></span></a>
-  <nav aria-label="Secciones"><a href="#cuentas">Cuentas</a><a href="#mi-cuenta">Mi cuenta</a><a href="#administrar">Administrar</a></nav>
+  <a class="marca" href="#voluntarios"><svg viewBox="0 0 40 44" aria-hidden="true"><path d="M20 1 37 6v17c0 11-9 17-17 20C12 40 3 34 3 23V6Z" fill="var(--rojo)"/><path d="M20 10c1 5 7 7 7 14a7 7 0 0 1-14 0c0-3 2-5 3-7 1 2 2 2 2 2 1-3 0-6 2-9Z" fill="#fff"/></svg><span><b>Tesorería</b><small id="compania">Compañía de Bomberos</small></span></a>
+  <nav aria-label="Secciones"><a href="#voluntarios">Voluntarios</a><a href="#cuentas">Cuentas</a><a href="#administrar">Administrar</a></nav>
 </header>
-<main id="vista" tabindex="-1"><p class="espera">Cargando las cuentas…</p></main>
+<main id="vista" tabindex="-1"><p class="espera">Cargando…</p></main>
 <dialog id="dlg" aria-labelledby="dlg-t"></dialog>
 <dialog id="cam" class="cam" aria-label="Cámara para la boleta"></dialog>
 <div id="impresion" aria-hidden="true"></div>
@@ -28,6 +29,7 @@
 <script src="src/xlsx.js"></script>
 <script src="src/servicio.js"></script>
 <script src="src/demo.js"></script>
+<script src="src/importar.js"></script>
 <script src="src/camara.js"></script>
 <script src="src/app.js"></script>
 </body>

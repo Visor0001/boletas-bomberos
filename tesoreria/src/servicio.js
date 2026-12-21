@@ -1,7 +1,7 @@
 /**
  * Operaciones de Tesorería. No sabe si guarda en Google o en la demo:
- *  - libro: leer(tabla), agregar(tabla, ficha), guardar(tabla, ficha)
- *  - env: hoy(), ahora(), uuid(), codigo(), guardarArchivo(), correo(), comprobantePdf(), sesion, verificarClave(), limite()
+ *  - libro: leer(tabla), agregar(tabla, ficha), agregarVarios(tabla, fichas), guardar(tabla, ficha), guardarVarios(tabla, fichas)
+ *  - env: hoy(), ahora(), uuid(), guardarArchivo(), correo(), comprobantePdf(), sesion, verificarClave(), limite()
  */
 var Servicio = (function () {
   'use strict';
@@ -11,7 +11,7 @@ var Servicio = (function () {
   function crear(libro, env) {
     function estado() {
       var e = {};
-      ['Config', 'Voluntarios', 'Conceptos', 'Actividades', 'Movimientos'].forEach(function (t) { e[t] = libro.leer(t); });
+      ['Config', 'Voluntarios', 'Conceptos', 'Actividades', 'Cobros', 'Movimientos'].forEach(function (t) { e[t] = libro.leer(t); });
       e.Movimientos.forEach(function (m) { m.monto = Number(m.monto) || 0; });
       return e;
     }
@@ -20,14 +20,8 @@ var Servicio = (function () {
     function monto(v) { var n = Number(v); if (!/^\d{1,9}$/.test(String(v).trim()) || n <= 0) fallar('Escribe el monto en pesos, sin puntos ni decimales.'); return n; }
     function fecha(v) { v = String(v || ''); if (!Nucleo.fechaValida(v) || v < '2015-01-01') fallar('Indica una fecha válida.'); if (v > env.hoy()) fallar('La fecha no puede estar en el futuro.'); return v; }
     function sesion(p) { return env.sesion.leer(p.token) || fallar('La sesión de administración terminó. Vuelve a entrar con tu clave.'); }
-    function normal(c) { return String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
-
-    function socio(p, e) {
-      env.limite('codigo', 60, 600, true);
-      var c = normal(p.codigo), v = c.length >= 6 && Nucleo.activos(e).filter(function (x) { return normal(x.codigo) === c; })[0];
-      if (!v) { env.limite('codigo', 60, 600); fallar('Ese código no existe o está inactivo. Pídeselo a Tesorería.'); }
-      return v;
-    }
+    /** Los voluntarios no usan clave: eligen su nombre. Todo lo que envían queda «En proceso» hasta que Tesorería lo valida. */
+    function socio(p, e) { return Nucleo.activos(e).filter(function (x) { return x.id === String(p.voluntario || ''); })[0] || fallar('Elige tu nombre en la lista.'); }
     /** Comprueba la firma real del archivo, no solo el tipo que declara el navegador. */
     function archivo(a, obligatorio) {
       if (!a || !a.base64) { if (obligatorio) fallar('Falta la foto. Sin foto no se puede enviar.'); return null; }
@@ -47,7 +41,7 @@ var Servicio = (function () {
       return e.Movimientos.filter(function (m) { return m.solicitud === solicitud; })[0];
     }
     function folio(e, m) {
-      var pre = {Ingreso: 'ING', Egreso: 'EGR', Traspaso: 'TRA', 'Saldo inicial': 'INI'}[m.tipo] + '-' + env.hoy().slice(0, 4) + '-', max = 0;
+      var pre = {Ingreso: 'ING', Egreso: 'EGR', Traspaso: 'TRA', 'Saldo inicial': 'INI'}[m.tipo] + '-' + m.fecha.slice(0, 4) + '-', max = 0;
       e.Movimientos.forEach(function (x) { if (String(x.folio).indexOf(pre) === 0) max = Math.max(max, Number(x.folio.slice(pre.length)) || 0); });
       return pre + ('000' + (max + 1)).slice(-4);
     }
@@ -66,13 +60,27 @@ var Servicio = (function () {
       return {meses: meses, monto: meses.length * c.valor};
     }
 
+    /** Asocia un ingreso a un cobro asignado, completo o como abono. */
+    function abonar(e, m, v, p) {
+      var k = Nucleo.deudasDe(v, e, env.hoy()).cobros.filter(function (x) { return x.id === p.cobro; })[0] || fallar('Ese cobro ya no existe.');
+      m.monto = monto(p.monto);
+      if (m.monto > k.saldo) fallar(k.saldo ? 'El máximo por pagar de este cobro es ' + Nucleo.pesos(k.saldo) + '.' : 'Este cobro no tiene saldo pendiente.');
+      m.cobro = k.id; m.concepto = k.concepto; m.actividad = k.actividad;
+    }
+
     var op = {
       publico: function () { return Nucleo.publico(estado(), env.hoy()); },
 
+      /** Solo nombres: el correo y el resto de la ficha los ve la administración. */
+      voluntarios: function () {
+        var e = estado();
+        return {compania: Nucleo.config(e).compania, lista: Nucleo.activos(e).map(function (v) { return {id: v.id, nombre: v.nombre}; }).sort(function (a, b) { return a.nombre < b.nombre ? -1 : 1; })};
+      },
+
       miCuenta: function (p) {
-        var e = estado(), v = socio(p, e), cfg = Nucleo.config(e);
-        return {nombre: v.nombre, desde: v.desde, compania: cfg.compania, hoy: env.hoy(), mesesAlerta: cfg.mesesAlerta, tesorero: cfg.tesorero, protesorero: cfg.protesorero,
-          cuotas: Nucleo.cuotasDe(v, e, env.hoy()),
+        var e = estado(), v = socio(p, e), cfg = Nucleo.config(e), d = Nucleo.deudasDe(v, e, env.hoy());
+        return {id: v.id, nombre: v.nombre, cobros: d.cobros, otras: d.otras, total: d.total, enProceso: d.enProceso, desde: v.desde, compania: cfg.compania, hoy: env.hoy(), mesesAlerta: cfg.mesesAlerta, tesorero: cfg.tesorero, protesorero: cfg.protesorero,
+          cuotas: d.cuotas,
           conceptos: e.Conceptos.filter(function (c) { return Nucleo.esSi(c.activo); }).map(function (c) { return {id: c.id, nombre: c.nombre, tipo: c.tipo}; }),
           actividades: e.Actividades.filter(function (a) { return Nucleo.esSi(a.activo); }).map(function (a) { return {id: a.id, nombre: a.nombre}; }),
           movimientos: e.Movimientos.filter(function (m) { return m.voluntario === v.id; }).sort(function (a, b) { return a.creado < b.creado ? 1 : -1; }).slice(0, 60).map(function (m) {
@@ -86,6 +94,7 @@ var Servicio = (function () {
       enviar: function (p) {
         var e = estado(), v = socio(p, e), ya = repetida(e, p.solicitud);
         if (ya) return {id: ya.id, repetido: true};
+        env.limite('envio', 60, 3600);
         var m = vacio(), a, concepto;
         m.voluntario = v.id; m.persona = v.nombre; m.solicitud = p.solicitud; m.creadoPor = v.nombre; m.estado = 'En proceso'; m.detalle = texto(p.detalle, 300);
         if (p.clase === 'compra') {
@@ -98,6 +107,7 @@ var Servicio = (function () {
         }
         m.fecha = fecha(p.fecha);
         if (p.clase === 'cuota') { var q = mesesLibres(e, v, p.meses); m.concepto = Nucleo.CUOTAS; m.meses = q.meses.join(','); m.monto = q.monto; }
+        else if (p.clase === 'cobro') abonar(e, m, v, p);
         else {
           concepto = buscar(e.Conceptos, p.concepto, 'el concepto');
           if (concepto.tipo !== m.tipo || concepto.id === Nucleo.CUOTAS) fallar('Elige un concepto de la lista.');
@@ -161,6 +171,7 @@ var Servicio = (function () {
           if (Nucleo.CAJAS.indexOf(p.cajaDestino) < 0 || p.cajaDestino === p.caja) fallar('Elige una caja de destino distinta.');
           m.cajaDestino = p.cajaDestino; m.monto = monto(p.monto); m.medio = 'Entre cajas';
         } else if (p.tipo === 'Saldo inicial') m.monto = monto(p.monto);
+        else if (p.cobro) { var s = buscar(e.Voluntarios, p.voluntario, 'el voluntario'); m.tipo = 'Ingreso'; m.voluntario = s.id; m.persona = s.nombre; abonar(e, m, s, p); }
         else if (p.tipo === 'Ingreso' || p.tipo === 'Egreso') {
           var c = buscar(e.Conceptos, p.concepto, 'el concepto');
           if (c.tipo !== p.tipo) fallar('El concepto no corresponde a un ' + p.tipo.toLowerCase() + '.');
@@ -194,6 +205,7 @@ var Servicio = (function () {
           var valor = texto(f.valor, 140);
           if (/^(cuotaMensual|mesesAlerta|diasEfectivo)$/.test(f.clave) && !/^\d{1,7}$/.test(valor)) fallar('Usa solo números enteros.');
           if (!valor) fallar('El valor no puede quedar vacío.');
+          if (f.clave === 'cuentasPublicas' && valor !== 'Sí' && valor !== 'No') fallar('Elige Sí o No.');
           x = e.Config.filter(function (c) { return c.clave === f.clave; })[0];
           if (x) { x.valor = valor; libro.guardar('Config', x); } else libro.agregar('Config', {clave: f.clave, valor: valor, descripcion: def[2]});
           anotar(rol, 'Cambió ajuste', f.clave, valor);
@@ -216,18 +228,74 @@ var Servicio = (function () {
           if (x.correo && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x.correo)) fallar('Revisa el correo.');
           x.desde = String(f.desde || ''); if (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(x.desde)) fallar('Indica desde qué mes paga cuota.');
           x.cuota = f.cuota === '' || f.cuota == null ? '' : /^\d{1,7}$/.test(String(f.cuota)) ? Number(f.cuota) : fallar('La cuota especial debe ser un número.');
-          if (nueva || f.nuevoCodigo) x.codigo = env.codigo();
         }
         if (nueva) libro.agregar(t, x); else libro.guardar(t, x);
         anotar(rol, nueva ? 'Agregó a ' + t : 'Editó ' + t, x.id, x.nombre);
-        return {id: x.id, codigo: x.codigo};
+        return {id: x.id};
+      },
+
+      /** Asigna un mismo cobro (cena, talonario) a varias personas. Repetirlo no lo duplica. */
+      cobrar: function (p) {
+        var rol = sesion(p), e = estado(), c = buscar(e.Conceptos, p.concepto, 'el concepto'), n = monto(p.monto), det = texto(p.detalle, 140), act = p.actividad ? buscar(e.Actividades, p.actividad, 'la actividad').id : '', ids = p.voluntarios || [];
+        if (c.tipo !== 'Ingreso' || c.id === Nucleo.CUOTAS) fallar('Elige un concepto de ingreso distinto de las cuotas.');
+        if (!ids.length) fallar('Elige al menos un voluntario.');
+        var nuevos = ids.map(function (id) { return buscar(e.Voluntarios, id, 'el voluntario'); }).filter(function (v) {
+          return !e.Cobros.some(function (x) { return x.voluntario === v.id && x.concepto === c.id && x.actividad === act && x.detalle === det && x.estado !== 'Anulado'; });
+        }).map(function (v) { return {id: env.uuid().slice(0, 13), voluntario: v.id, concepto: c.id, actividad: act, detalle: det, monto: n, creado: env.ahora(), estado: 'Vigente'}; });
+        libro.agregarVarios('Cobros', nuevos);
+        anotar(rol, 'Asignó cobro', '', c.nombre + ' ' + Nucleo.pesos(n) + ' a ' + Nucleo.plural(nuevos.length, 'persona', 'personas'));
+        return {creados: nuevos.length, repetidos: ids.length - nuevos.length};
+      },
+      anularCobro: function (p) {
+        var rol = sesion(p), e = estado(), x = buscar(e.Cobros, p.id, 'el cobro');
+        if (e.Movimientos.some(function (m) { return m.cobro === x.id && (m.estado === 'Aprobado' || m.estado === 'En proceso'); })) fallar('Este cobro ya tiene pagos. Anula primero esos pagos.');
+        x.estado = 'Anulado'; libro.guardar('Cobros', x); anotar(rol, 'Anuló cobro', x.id, Nucleo.nombreDe(e.Voluntarios, x.voluntario) + ' ' + Nucleo.pesos(x.monto));
+        return {};
+      },
+
+      /**
+       * Carga de un Excel ya revisado en pantalla. Cada fila se valida de nuevo; las que no cumplen se informan
+       * y no se guardan. El identificador de carga evita duplicar si se reintenta y permite deshacerla completa.
+       */
+      importar: function (p) {
+        var rol = sesion(p), e = estado(), lote = String(p.lote || ''), filas = p.filas || [], nuevos = [], saltadas = [], origen = texto(p.archivo, 80);
+        if (!/^[0-9a-f-]{36}$/i.test(lote)) fallar('Vuelve a elegir el archivo.');
+        if (!filas.length) fallar('No hay filas para cargar.');
+        if (filas.length > 1000) fallar('Carga como máximo 1.000 filas por vez.');
+        var hechas = {}; e.Movimientos.forEach(function (m) { if (m.lote === lote) hechas[m.solicitud] = 1; });
+        filas.slice().sort(function (a, b) { return a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0; }).forEach(function (f) {
+          var m = vacio(), sol = lote + ':' + f.n;
+          if (hechas[sol]) return;
+          try {
+            if (f.tipo !== 'Ingreso' && f.tipo !== 'Egreso') fallar('no indica si es ingreso o egreso');
+            var c = buscar(e.Conceptos, f.concepto, 'el concepto');
+            if (c.tipo !== f.tipo) fallar('el concepto no corresponde al tipo');
+            if (Nucleo.CAJAS.indexOf(f.caja) < 0) fallar('falta la caja');
+            m.tipo = f.tipo; m.fecha = fecha(f.fecha); m.monto = monto(f.monto); m.concepto = c.id; m.caja = f.caja; m.medio = f.caja === 'Banco' ? 'Transferencia' : 'Efectivo';
+            m.detalle = texto(f.detalle, 300); m.documento = texto(f.documento, 40); m.persona = texto(f.persona, 140);
+            if (f.actividad) m.actividad = buscar(e.Actividades, f.actividad, 'la actividad').id;
+            if (f.voluntario) { var v = buscar(e.Voluntarios, f.voluntario, 'el voluntario'); m.voluntario = v.id; m.persona = v.nombre; if (c.id === Nucleo.CUOTAS && (f.meses || []).length) { var q = mesesLibres(e, v, f.meses); if (q.monto !== m.monto) fallar('el monto no coincide con los meses de cuota'); m.meses = q.meses.join(','); } if (f.cobro) abonar(e, m, v, f); }
+            m.solicitud = sol; m.lote = lote; m.estado = 'Aprobado'; m.folio = folio(e, m); m.creadoPor = rol + ' · ' + origen; m.resuelto = env.ahora(); m.resueltoPor = rol;
+            e.Movimientos.push(m); nuevos.push(m);
+          } catch (x) { if (!x.visible) throw x; saltadas.push({n: f.n, motivo: x.message}); }
+        });
+        libro.agregarVarios('Movimientos', nuevos);
+        if (nuevos.length) anotar(rol, 'Cargó Excel', lote, origen + ': ' + Nucleo.plural(nuevos.length, 'movimiento', 'movimientos'));
+        return {cargados: nuevos.length, saltadas: saltadas};
+      },
+      deshacerCarga: function (p) {
+        var rol = sesion(p), e = estado(), l = e.Movimientos.filter(function (m) { return m.lote && m.lote === p.lote && m.estado === 'Aprobado'; });
+        if (!l.length) fallar('Esta carga ya no tiene movimientos vigentes.');
+        l.forEach(function (m) { m.estado = 'Anulado'; m.nota = 'Carga de Excel deshecha por ' + rol + ' el ' + env.ahora(); });
+        libro.guardarVarios('Movimientos', l); anotar(rol, 'Deshizo carga', p.lote, Nucleo.plural(l.length, 'movimiento', 'movimientos'));
+        return {anulados: l.length};
       },
 
       recordar: function (p) {
-        var rol = sesion(p), e = estado(), v = buscar(e.Voluntarios, p.voluntario, 'el voluntario'), c = Nucleo.cuotasDe(v, e, env.hoy());
+        var rol = sesion(p), e = estado(), v = buscar(e.Voluntarios, p.voluntario, 'el voluntario'), t = Nucleo.deudasDe(v, e, env.hoy()).total;
         if (!v.correo) fallar(v.nombre + ' no tiene correo registrado. Copia el mensaje y envíalo por WhatsApp.');
-        if (!c.atrasados.length) fallar(v.nombre + ' no tiene cuotas atrasadas.');
-        env.correo({para: v.correo, asunto: 'Cuotas sociales pendientes', texto: Nucleo.recordatorio(v, e, env.hoy())});
+        if (!t) fallar(v.nombre + ' no tiene deudas.');
+        env.correo({para: v.correo, asunto: 'Pagos pendientes con Tesorería', texto: Nucleo.recordatorio(v, e, env.hoy())});
         anotar(rol, 'Envió recordatorio', v.id, v.nombre);
         return {};
       }

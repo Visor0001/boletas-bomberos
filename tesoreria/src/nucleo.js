@@ -7,12 +7,13 @@ var Nucleo = (function () {
 
   var TABLAS = {
     Config: ['clave', 'valor', 'descripcion'],
-    Voluntarios: ['id', 'nombre', 'codigo', 'correo', 'desde', 'cuota', 'activo'],
+    Voluntarios: ['id', 'nombre', 'correo', 'desde', 'cuota', 'activo'],
+    Cobros: ['id', 'voluntario', 'concepto', 'actividad', 'detalle', 'monto', 'creado', 'estado'],
     Conceptos: ['id', 'nombre', 'tipo', 'activo'],
     Actividades: ['id', 'nombre', 'anio', 'activo'],
     Movimientos: ['id', 'folio', 'tipo', 'fecha', 'concepto', 'actividad', 'detalle', 'monto', 'medio', 'caja',
       'cajaDestino', 'voluntario', 'persona', 'meses', 'documento', 'respaldo', 'estado', 'creado', 'creadoPor',
-      'resuelto', 'resueltoPor', 'nota', 'solicitud'],
+      'resuelto', 'resueltoPor', 'nota', 'solicitud', 'cobro', 'lote'],
     Bitacora: ['fecha', 'quien', 'accion', 'ref', 'detalle']
   };
   var CAJAS = ['Banco', 'Efectivo tesorero', 'Efectivo protesorero'];
@@ -25,7 +26,8 @@ var Nucleo = (function () {
     ['protesorero', 'Protesorero', 'Nombre de quien ocupa el cargo'],
     ['cuotaMensual', '0', 'Valor de la cuota social mensual, en pesos'],
     ['mesesAlerta', '3', 'Meses de cuota atrasados que activan la alerta por reglamento'],
-    ['diasEfectivo', '3', 'Días que puede esperar un pago en efectivo antes de generar alerta']
+    ['diasEfectivo', '3', 'Días que puede esperar un pago en efectivo antes de generar alerta'],
+    ['cuentasPublicas', 'Sí', 'Si la sección Cuentas (saldos y totales, sin nombres) la puede ver cualquiera']
   ];
   var CONCEPTOS_INICIALES = [
     [CUOTAS, 'Cuotas sociales', 'Ingreso'], ['entradas', 'Entradas y puerta', 'Ingreso'], ['cena-pago', 'Pago de cena', 'Ingreso'],
@@ -160,6 +162,20 @@ var Nucleo = (function () {
       enProceso: exigibles.filter(function (x) { return x < actual && mes[x] === 'proceso'; }).length,
       debeActual: mes[actual] === 'por pagar', alerta: cfg.mesesAlerta > 0 && atrasados.length >= cfg.mesesAlerta};
   }
+  /**
+   * Todo lo que debe una persona: cuotas atrasadas más cobros asignados (cenas, talonarios).
+   * Lo que está en proceso se descuenta de la deuda, igual que en las cuotas.
+   */
+  function deudasDe(vol, estado, hoy) {
+    var c = cuotasDe(vol, estado, hoy), l = (estado.Cobros || []).filter(function (x) { return x.voluntario === vol.id && x.estado !== 'Anulado'; }).map(function (x) {
+      var r = {id: x.id, concepto: x.concepto, actividad: x.actividad, detalle: x.detalle, monto: Number(x.monto), pagado: 0, proceso: 0,
+        nombre: nombreDe(estado.Conceptos, x.concepto) + (x.actividad ? ' · ' + nombreDe(estado.Actividades, x.actividad) : '')};
+      estado.Movimientos.forEach(function (m) { if (m.cobro === x.id) { if (m.estado === 'Aprobado') r.pagado += m.monto; else if (m.estado === 'En proceso') r.proceso += m.monto; } });
+      r.saldo = Math.max(0, r.monto - r.pagado - r.proceso);
+      return r;
+    }), otras = l.reduce(function (a, x) { return a + x.saldo; }, 0);
+    return {cuotas: c, cobros: l, otras: otras, total: c.deuda + otras, enProceso: c.enProceso > 0 || l.some(function (x) { return x.proceso > 0; })};
+  }
   function activos(estado) { return estado.Voluntarios.filter(function (v) { return esSi(v.activo); }); }
 
   // ---------- Alertas ----------
@@ -174,12 +190,14 @@ var Nucleo = (function () {
     return lista;
   }
   function alertas(estado, hoy) {
-    var cfg = config(estado), lista = [], leves = [];
+    var cfg = config(estado), lista = [], leves = [], otras = [], sinFoto = [];
     activos(estado).forEach(function (v) {
       var c = cuotasDe(v, estado, hoy);
       if (c.alerta) lista.push({nivel: 'grave', clase: 'reglamento', ref: v.id, titulo: v.nombre + ' debe ' + plural(c.atrasados.length, 'mes', 'meses') + ' de cuota',
         detalle: pesos(c.deuda) + ' desde ' + nombreMes(c.atrasados[0]) + '. Supera el límite de ' + plural(cfg.mesesAlerta, 'mes', 'meses') + ' del reglamento.'});
       else if (c.atrasados.length) leves.push({v: v, c: c});
+      var o = deudasDe(v, estado, hoy).otras;
+      if (o) otras.push({v: v, o: o});
     });
     repetidas(estado).forEach(function (r) {
       lista.push({nivel: 'grave', clase: 'repetida', ref: r.id, titulo: 'Posible boleta repetida: N.º ' + r.documento,
@@ -195,9 +213,12 @@ var Nucleo = (function () {
         if (d >= cfg.diasEfectivo) lista.push({nivel: 'media', clase: 'efectivo', ref: m.id, titulo: 'Efectivo sin confirmar hace ' + plural(d, 'día', 'días'),
           detalle: m.persona + ' declaró haber entregado ' + pesos(m.monto) + '.'});
       }
-      if (m.estado === 'Aprobado' && m.tipo === 'Egreso' && !m.respaldo) lista.push({nivel: 'media', clase: 'respaldo', ref: m.id,
-        titulo: 'Egreso sin foto de respaldo: ' + m.folio, detalle: nombreDe(estado.Conceptos, m.concepto) + ' por ' + pesos(m.monto) + ' del ' + fechaTexto(m.fecha) + '.'});
+      if (m.estado === 'Aprobado' && m.tipo === 'Egreso' && !m.respaldo) sinFoto.push(m);
     });
+    if (sinFoto.length > 3) lista.push({nivel: 'media', clase: 'sinfoto', ref: '', titulo: sinFoto.length + ' egresos sin foto de respaldo', detalle: 'Suman ' + pesos(sinFoto.reduce(function (a, m) { return a + m.monto; }, 0)) + '. Adjunta las boletas antes de rendir.'});
+    else sinFoto.forEach(function (m) { lista.push({nivel: 'media', clase: 'respaldo', ref: m.id, titulo: 'Egreso sin foto de respaldo: ' + m.folio, detalle: nombreDe(estado.Conceptos, m.concepto) + ' por ' + pesos(m.monto) + ' del ' + fechaTexto(m.fecha) + '.'}); });
+    if (otras.length) lista.push({nivel: 'leve', clase: 'cuotas', ref: '', titulo: plural(otras.length, 'voluntario debe', 'voluntarios deben') + ' cenas, talonarios u otros cobros',
+      detalle: 'Total: ' + pesos(otras.reduce(function (a, x) { return a + x.o; }, 0)) + '. ' + otras.map(function (x) { return x.v.nombre; }).join(', ') + '.'});
     if (leves.length) lista.push({nivel: 'leve', clase: 'cuotas', ref: '', titulo: plural(leves.length, 'voluntario tiene', 'voluntarios tienen') + ' cuotas atrasadas bajo el límite',
       detalle: leves.map(function (x) { return x.v.nombre + ' (' + x.c.atrasados.length + ')'; }).join(', ') + '.'});
     var orden = {grave: 0, media: 1, leve: 2};
@@ -206,16 +227,19 @@ var Nucleo = (function () {
 
   /** Mensaje de cobro, igual para WhatsApp y correo. */
   function recordatorio(vol, estado, hoy) {
-    var cfg = config(estado), c = cuotasDe(vol, estado, hoy);
-    return 'Hola, ' + vol.nombre.split(' ')[0] + '. Según el registro de Tesorería tienes ' + plural(c.atrasados.length, 'cuota atrasada', 'cuotas atrasadas') + ' (' +
-      c.atrasados.map(function (m) { return nombreMes(m, true); }).join(', ') + '), por un total de ' + pesos(c.deuda) + '.' +
+    var cfg = config(estado), t = deudasDe(vol, estado, hoy), c = t.cuotas;
+    return 'Hola, ' + vol.nombre.split(' ')[0] + '. Según el registro de Tesorería tienes pendiente:\n' +
+      (c.atrasados.length ? '\n• ' + plural(c.atrasados.length, 'cuota atrasada', 'cuotas atrasadas') + ' (' + c.atrasados.map(function (m) { return nombreMes(m, true); }).join(', ') + '): ' + pesos(c.deuda) : '') +
+      t.cobros.filter(function (x) { return x.saldo; }).map(function (x) { return '\n• ' + x.nombre + ': ' + pesos(x.saldo); }).join('') + '\n\nTotal: ' + pesos(t.total) + '.' +
       (c.alerta ? ' Ya se alcanzó el límite de ' + plural(cfg.mesesAlerta, 'mes', 'meses') + ' del reglamento.' : '') +
-      '\n\nPuedes pagar por transferencia o en efectivo e informarlo en la página de Tesorería con tu código personal. Si ya pagaste, responde este mensaje para corregirlo.\n\n' + cfg.tesorero + ' · ' + cfg.compania;
+      '\n\nPuedes pagar por transferencia o en efectivo e informarlo en la página de Tesorería, eligiendo tu nombre. Si ya pagaste, responde este mensaje para corregirlo.\n\n' + cfg.tesorero + ' · ' + cfg.compania;
   }
 
   /** Lo que puede ver cualquiera: totales, sin nombres ni datos de contacto. */
   function publico(estado, hoy) {
-    var cfg = config(estado), s = cajas(estado), vs = activos(estado), obligados = 0, alDia = 0, anios = {}, porMes = {};
+    var cfg = config(estado);
+    if (!esSi(cfg.cuentasPublicas)) return {cerrada: true, compania: cfg.compania};
+    var s = cajas(estado), vs = activos(estado), obligados = 0, alDia = 0, anios = {}, porMes = {};
     vs.forEach(function (v) {
       var c = cuotasDe(v, estado, hoy);
       if (c.valor <= 0) return;
@@ -265,6 +289,7 @@ var Nucleo = (function () {
     var movs = estado.Movimientos.filter(function (m) { return m.estado === 'Aprobado' && enPeriodo(m, periodo); })
       .sort(function (a, b) { return a.fecha === b.fecha ? (a.folio < b.folio ? -1 : 1) : a.fecha < b.fecha ? -1 : 1; });
     function t(v) { return {v: v, s: 'titulo'}; } function h(v) { return {v: v, s: /^(Monto|Movimientos|Ingresos?|Egresos?|Traspaso o apertura|Resultado.*|Meses atrasados|Deuda)$/.test(v) ? 'cabeceraNum' : v.length === 3 || v === 'Estado' ? 'cabeceraCentro' : 'cabecera'}; } function d(v, f) { return {v: v, f: f, s: 'dinero'}; }
+    function num(v) { return {v: v, s: 'cabeceraNum'}; }
     function dt(v, f) { return {v: v, f: f, s: 'dineroTotal'}; } function tt(v) { return {v: v, s: 'total'}; } function sub(v) { return {v: v, s: 'nota'}; }
 
     // Movimientos: base de la que salen todas las sumas.
@@ -338,6 +363,15 @@ var Nucleo = (function () {
 
     // Una actividad suele cruzar meses (se vende antes, se gasta después): se muestra también su resultado acumulado.
     var acum = resumen({Movimientos: estado.Movimientos.filter(function (m) { return m.fecha < fin; }), Conceptos: estado.Conceptos, Actividades: estado.Actividades}, '').actividades;
+    // Deudas a la fecha de emisión: resumen por persona y detalle de cobros.
+    var personas = activos(estado).slice().sort(function (a, b) { return a.nombre < b.nombre ? -1 : 1; }).map(function (v) { return {v: v, d: deudasDe(v, estado, hoy)}; }), Q = [[t('Deudas por voluntario al ' + fechaTexto(hoy))], [sub('No incluye el mes en curso ni los pagos que están en proceso.')], [], [h('Voluntario'), num('Cuotas'), num('Otros cobros'), num('Total')]];
+    personas.forEach(function (x) { var f = Q.length + 1; Q.push([x.v.nombre, d(x.d.cuotas.deuda), d(x.d.otras), d(x.d.total, 'B' + f + '+C' + f)]); });
+    var fq = Q.length;
+    Q.push([tt('Total')].concat(['B', 'C', 'D'].map(function (k, i) { return dt(personas.reduce(function (a, x) { return a + [x.d.cuotas.deuda, x.d.otras, x.d.total][i]; }, 0), 'SUM(' + k + '5:' + k + fq + ')'); })));
+    Q.push([], [h('Detalle de cobros'), h('Concepto'), num('Cobrado'), num('Pagado'), num('En proceso'), num('Saldo')]);
+    personas.forEach(function (x) { x.d.cobros.forEach(function (k) { var f = Q.length + 1; Q.push([x.v.nombre, k.nombre + (k.detalle ? ' · ' + k.detalle : ''), d(k.monto), d(k.pagado), d(k.proceso), d(k.saldo, 'MAX(0,C' + f + '-D' + f + '-E' + f + ')')]); }); });
+    hojas.push({nombre: 'Deudas', filas: Q, anchos: [30, 34, 16, 16, 16, 16], horizontal: true});
+
     var A = [[t('Resultado por actividad · ' + nombre)], [sub('El resultado acumulado incluye todos los movimientos de la actividad hasta el cierre del período.')], ['Actividad', 'Ingresos', 'Egresos', 'Resultado del período', 'Resultado acumulado'].map(h)];
     r.actividades.forEach(function (x) { var f = A.length + 1, y = acum.filter(function (q) { return q.id === x.id; })[0]; A.push([x.nombre, d(x.ingresos), d(x.egresos), d(x.ingresos - x.egresos, 'B' + f + '-C' + f), d(y.ingresos - y.egresos)]); });
     if (!r.actividades.length) A.push(['Sin actividades en el período']);
@@ -354,7 +388,7 @@ var Nucleo = (function () {
 
   return {TABLAS: TABLAS, CAJAS: CAJAS, MESES: MESES, CUOTAS: CUOTAS, CONFIG_INICIAL: CONFIG_INICIAL, CONCEPTOS_INICIALES: CONCEPTOS_INICIALES,
     sumarMes: sumarMes, rangoMeses: rangoMeses, nombreMes: nombreMes, fechaTexto: fechaTexto, fechaValida: fechaValida, diasEntre: diasEntre, pesos: pesos, plural: plural,
-    enPalabras: enPalabras, config: config, esSi: esSi, nombreDe: nombreDe, cajas: cajas, total: total, resumen: resumen, cuotasDe: cuotasDe, activos: activos,
+    enPalabras: enPalabras, config: config, esSi: esSi, nombreDe: nombreDe, cajas: cajas, total: total, resumen: resumen, cuotasDe: cuotasDe, deudasDe: deudasDe, activos: activos,
     repetidas: repetidas, alertas: alertas, recordatorio: recordatorio, publico: publico, comprobante: comprobante, libro: libro};
 })();
 if (typeof module !== 'undefined') module.exports = Nucleo;

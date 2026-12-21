@@ -19,7 +19,7 @@ function doGet() { return ContentService.createTextOutput(JSON.stringify({ok: tr
 function doPost(e) {
   var r;
   try {
-    var p = JSON.parse(e.postData.contents), lectura = /^(publico|miCuenta|admin)$/.test(p.op), candado = LockService.getScriptLock();
+    var p = JSON.parse(e.postData.contents), lectura = /^(publico|voluntarios|miCuenta|admin)$/.test(p.op), candado = LockService.getScriptLock();
     if (!props_().getProperty('LIBRO_ID')) r = {ok: false, error: 'Tesorería todavía no termina de activar el sistema.'};
     else if (!lectura && !candado.tryLock(30000)) r = {ok: false, error: 'Hay otro envío en proceso. Espera unos segundos y reintenta.'};
     else try { r = servicio_().atender(p); SpreadsheetApp.flush(); } finally { if (!lectura) candado.releaseLock(); }
@@ -42,15 +42,23 @@ function libro_() {
         cols.forEach(function (k, i) {
           var v = f[i];
           if (v instanceof Date) v = Utilities.formatDate(v, ZONA, k === 'desde' ? 'yyyy-MM' : k === 'fecha' && t === 'Movimientos' ? 'yyyy-MM-dd' : 'yyyy-MM-dd HH:mm');
-          o[k] = k === 'monto' || (k === 'cuota' && v !== '') ? Number(v) : String(v);
+          o[k] = k === 'monto' || (t === 'Voluntarios' && k === 'cuota' && v !== '') ? Number(v) : String(v);
         });
         return o;
       });
     },
-    agregar: function (t, f) {
-      var h = hoja(t), n = h.getLastRow() + 1;
-      if (n > h.getMaxRows()) h.insertRowsAfter(h.getMaxRows(), 200);
-      h.getRange(n, 1, 1, Nucleo.TABLAS[t].length).setValues(fila(t, f));
+    agregar: function (t, f) { this.agregarVarios(t, [f]); },
+    agregarVarios: function (t, fs) {
+      if (!fs.length) return;
+      var h = hoja(t), n = h.getLastRow() + 1, falta = n + fs.length - 1 - h.getMaxRows();
+      if (falta > 0) h.insertRowsAfter(h.getMaxRows(), falta + 200);
+      h.getRange(n, 1, fs.length, Nucleo.TABLAS[t].length).setValues(fs.map(function (f) { return fila(t, f)[0]; }));
+    },
+    guardarVarios: function (t, fs) {
+      // Se reescribe la tabla completa de una vez: con cientos de filas es mucho más rápido que una por una.
+      var por = {}, todas = this.leer(t), clave = Nucleo.TABLAS[t][0];
+      fs.forEach(function (f) { por[f[clave]] = f; });
+      hoja(t).getRange(2, 1, todas.length, Nucleo.TABLAS[t].length).setValues(todas.map(function (f) { return fila(t, por[f[clave]] || f)[0]; }));
     },
     guardar: function (t, f) {
       var h = hoja(t), clave = f[Nucleo.TABLAS[t][0]], ids = h.getRange(2, 1, h.getLastRow() - 1, 1).getValues();
@@ -82,11 +90,6 @@ function servicio_() {
   var cache = CacheService.getScriptCache();
   return Servicio.crear(libro_(), {
     hoy: function () { return ahora_('yyyy-MM-dd'); }, ahora: function () { return ahora_(); }, uuid: function () { return Utilities.getUuid(); },
-    codigo: function () {
-      var A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', b = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, Utilities.getUuid() + Utilities.getUuid()), s = '';
-      for (var i = 0; i < 8; i++) s += (i === 4 ? '-' : '') + A[((b[i * 2] + 256) % 256 * 256 + (b[i * 2 + 1] + 256) % 256) % 31];
-      return s;
-    },
     guardarArchivo: function (a) { return carpeta_(['Respaldos', a.fecha.slice(0, 4), a.fecha.slice(0, 7)]).createFile(Utilities.newBlob(Utilities.base64Decode(a.base64), a.mime, a.nombre)).getUrl(); },
     correo: correo_, comprobantePdf: comprobantePdf_, registrarError: function (x) { console.error(x && x.stack || String(x)); },
     sesion: {
@@ -172,12 +175,13 @@ var Nucleo = (function () {
 
   var TABLAS = {
     Config: ['clave', 'valor', 'descripcion'],
-    Voluntarios: ['id', 'nombre', 'codigo', 'correo', 'desde', 'cuota', 'activo'],
+    Voluntarios: ['id', 'nombre', 'correo', 'desde', 'cuota', 'activo'],
+    Cobros: ['id', 'voluntario', 'concepto', 'actividad', 'detalle', 'monto', 'creado', 'estado'],
     Conceptos: ['id', 'nombre', 'tipo', 'activo'],
     Actividades: ['id', 'nombre', 'anio', 'activo'],
     Movimientos: ['id', 'folio', 'tipo', 'fecha', 'concepto', 'actividad', 'detalle', 'monto', 'medio', 'caja',
       'cajaDestino', 'voluntario', 'persona', 'meses', 'documento', 'respaldo', 'estado', 'creado', 'creadoPor',
-      'resuelto', 'resueltoPor', 'nota', 'solicitud'],
+      'resuelto', 'resueltoPor', 'nota', 'solicitud', 'cobro', 'lote'],
     Bitacora: ['fecha', 'quien', 'accion', 'ref', 'detalle']
   };
   var CAJAS = ['Banco', 'Efectivo tesorero', 'Efectivo protesorero'];
@@ -190,7 +194,8 @@ var Nucleo = (function () {
     ['protesorero', 'Protesorero', 'Nombre de quien ocupa el cargo'],
     ['cuotaMensual', '0', 'Valor de la cuota social mensual, en pesos'],
     ['mesesAlerta', '3', 'Meses de cuota atrasados que activan la alerta por reglamento'],
-    ['diasEfectivo', '3', 'Días que puede esperar un pago en efectivo antes de generar alerta']
+    ['diasEfectivo', '3', 'Días que puede esperar un pago en efectivo antes de generar alerta'],
+    ['cuentasPublicas', 'Sí', 'Si la sección Cuentas (saldos y totales, sin nombres) la puede ver cualquiera']
   ];
   var CONCEPTOS_INICIALES = [
     [CUOTAS, 'Cuotas sociales', 'Ingreso'], ['entradas', 'Entradas y puerta', 'Ingreso'], ['cena-pago', 'Pago de cena', 'Ingreso'],
@@ -325,6 +330,20 @@ var Nucleo = (function () {
       enProceso: exigibles.filter(function (x) { return x < actual && mes[x] === 'proceso'; }).length,
       debeActual: mes[actual] === 'por pagar', alerta: cfg.mesesAlerta > 0 && atrasados.length >= cfg.mesesAlerta};
   }
+  /**
+   * Todo lo que debe una persona: cuotas atrasadas más cobros asignados (cenas, talonarios).
+   * Lo que está en proceso se descuenta de la deuda, igual que en las cuotas.
+   */
+  function deudasDe(vol, estado, hoy) {
+    var c = cuotasDe(vol, estado, hoy), l = (estado.Cobros || []).filter(function (x) { return x.voluntario === vol.id && x.estado !== 'Anulado'; }).map(function (x) {
+      var r = {id: x.id, concepto: x.concepto, actividad: x.actividad, detalle: x.detalle, monto: Number(x.monto), pagado: 0, proceso: 0,
+        nombre: nombreDe(estado.Conceptos, x.concepto) + (x.actividad ? ' · ' + nombreDe(estado.Actividades, x.actividad) : '')};
+      estado.Movimientos.forEach(function (m) { if (m.cobro === x.id) { if (m.estado === 'Aprobado') r.pagado += m.monto; else if (m.estado === 'En proceso') r.proceso += m.monto; } });
+      r.saldo = Math.max(0, r.monto - r.pagado - r.proceso);
+      return r;
+    }), otras = l.reduce(function (a, x) { return a + x.saldo; }, 0);
+    return {cuotas: c, cobros: l, otras: otras, total: c.deuda + otras, enProceso: c.enProceso > 0 || l.some(function (x) { return x.proceso > 0; })};
+  }
   function activos(estado) { return estado.Voluntarios.filter(function (v) { return esSi(v.activo); }); }
 
   // ---------- Alertas ----------
@@ -339,12 +358,14 @@ var Nucleo = (function () {
     return lista;
   }
   function alertas(estado, hoy) {
-    var cfg = config(estado), lista = [], leves = [];
+    var cfg = config(estado), lista = [], leves = [], otras = [], sinFoto = [];
     activos(estado).forEach(function (v) {
       var c = cuotasDe(v, estado, hoy);
       if (c.alerta) lista.push({nivel: 'grave', clase: 'reglamento', ref: v.id, titulo: v.nombre + ' debe ' + plural(c.atrasados.length, 'mes', 'meses') + ' de cuota',
         detalle: pesos(c.deuda) + ' desde ' + nombreMes(c.atrasados[0]) + '. Supera el límite de ' + plural(cfg.mesesAlerta, 'mes', 'meses') + ' del reglamento.'});
       else if (c.atrasados.length) leves.push({v: v, c: c});
+      var o = deudasDe(v, estado, hoy).otras;
+      if (o) otras.push({v: v, o: o});
     });
     repetidas(estado).forEach(function (r) {
       lista.push({nivel: 'grave', clase: 'repetida', ref: r.id, titulo: 'Posible boleta repetida: N.º ' + r.documento,
@@ -360,9 +381,12 @@ var Nucleo = (function () {
         if (d >= cfg.diasEfectivo) lista.push({nivel: 'media', clase: 'efectivo', ref: m.id, titulo: 'Efectivo sin confirmar hace ' + plural(d, 'día', 'días'),
           detalle: m.persona + ' declaró haber entregado ' + pesos(m.monto) + '.'});
       }
-      if (m.estado === 'Aprobado' && m.tipo === 'Egreso' && !m.respaldo) lista.push({nivel: 'media', clase: 'respaldo', ref: m.id,
-        titulo: 'Egreso sin foto de respaldo: ' + m.folio, detalle: nombreDe(estado.Conceptos, m.concepto) + ' por ' + pesos(m.monto) + ' del ' + fechaTexto(m.fecha) + '.'});
+      if (m.estado === 'Aprobado' && m.tipo === 'Egreso' && !m.respaldo) sinFoto.push(m);
     });
+    if (sinFoto.length > 3) lista.push({nivel: 'media', clase: 'sinfoto', ref: '', titulo: sinFoto.length + ' egresos sin foto de respaldo', detalle: 'Suman ' + pesos(sinFoto.reduce(function (a, m) { return a + m.monto; }, 0)) + '. Adjunta las boletas antes de rendir.'});
+    else sinFoto.forEach(function (m) { lista.push({nivel: 'media', clase: 'respaldo', ref: m.id, titulo: 'Egreso sin foto de respaldo: ' + m.folio, detalle: nombreDe(estado.Conceptos, m.concepto) + ' por ' + pesos(m.monto) + ' del ' + fechaTexto(m.fecha) + '.'}); });
+    if (otras.length) lista.push({nivel: 'leve', clase: 'cuotas', ref: '', titulo: plural(otras.length, 'voluntario debe', 'voluntarios deben') + ' cenas, talonarios u otros cobros',
+      detalle: 'Total: ' + pesos(otras.reduce(function (a, x) { return a + x.o; }, 0)) + '. ' + otras.map(function (x) { return x.v.nombre; }).join(', ') + '.'});
     if (leves.length) lista.push({nivel: 'leve', clase: 'cuotas', ref: '', titulo: plural(leves.length, 'voluntario tiene', 'voluntarios tienen') + ' cuotas atrasadas bajo el límite',
       detalle: leves.map(function (x) { return x.v.nombre + ' (' + x.c.atrasados.length + ')'; }).join(', ') + '.'});
     var orden = {grave: 0, media: 1, leve: 2};
@@ -371,16 +395,19 @@ var Nucleo = (function () {
 
   /** Mensaje de cobro, igual para WhatsApp y correo. */
   function recordatorio(vol, estado, hoy) {
-    var cfg = config(estado), c = cuotasDe(vol, estado, hoy);
-    return 'Hola, ' + vol.nombre.split(' ')[0] + '. Según el registro de Tesorería tienes ' + plural(c.atrasados.length, 'cuota atrasada', 'cuotas atrasadas') + ' (' +
-      c.atrasados.map(function (m) { return nombreMes(m, true); }).join(', ') + '), por un total de ' + pesos(c.deuda) + '.' +
+    var cfg = config(estado), t = deudasDe(vol, estado, hoy), c = t.cuotas;
+    return 'Hola, ' + vol.nombre.split(' ')[0] + '. Según el registro de Tesorería tienes pendiente:\n' +
+      (c.atrasados.length ? '\n• ' + plural(c.atrasados.length, 'cuota atrasada', 'cuotas atrasadas') + ' (' + c.atrasados.map(function (m) { return nombreMes(m, true); }).join(', ') + '): ' + pesos(c.deuda) : '') +
+      t.cobros.filter(function (x) { return x.saldo; }).map(function (x) { return '\n• ' + x.nombre + ': ' + pesos(x.saldo); }).join('') + '\n\nTotal: ' + pesos(t.total) + '.' +
       (c.alerta ? ' Ya se alcanzó el límite de ' + plural(cfg.mesesAlerta, 'mes', 'meses') + ' del reglamento.' : '') +
-      '\n\nPuedes pagar por transferencia o en efectivo e informarlo en la página de Tesorería con tu código personal. Si ya pagaste, responde este mensaje para corregirlo.\n\n' + cfg.tesorero + ' · ' + cfg.compania;
+      '\n\nPuedes pagar por transferencia o en efectivo e informarlo en la página de Tesorería, eligiendo tu nombre. Si ya pagaste, responde este mensaje para corregirlo.\n\n' + cfg.tesorero + ' · ' + cfg.compania;
   }
 
   /** Lo que puede ver cualquiera: totales, sin nombres ni datos de contacto. */
   function publico(estado, hoy) {
-    var cfg = config(estado), s = cajas(estado), vs = activos(estado), obligados = 0, alDia = 0, anios = {}, porMes = {};
+    var cfg = config(estado);
+    if (!esSi(cfg.cuentasPublicas)) return {cerrada: true, compania: cfg.compania};
+    var s = cajas(estado), vs = activos(estado), obligados = 0, alDia = 0, anios = {}, porMes = {};
     vs.forEach(function (v) {
       var c = cuotasDe(v, estado, hoy);
       if (c.valor <= 0) return;
@@ -430,6 +457,7 @@ var Nucleo = (function () {
     var movs = estado.Movimientos.filter(function (m) { return m.estado === 'Aprobado' && enPeriodo(m, periodo); })
       .sort(function (a, b) { return a.fecha === b.fecha ? (a.folio < b.folio ? -1 : 1) : a.fecha < b.fecha ? -1 : 1; });
     function t(v) { return {v: v, s: 'titulo'}; } function h(v) { return {v: v, s: /^(Monto|Movimientos|Ingresos?|Egresos?|Traspaso o apertura|Resultado.*|Meses atrasados|Deuda)$/.test(v) ? 'cabeceraNum' : v.length === 3 || v === 'Estado' ? 'cabeceraCentro' : 'cabecera'}; } function d(v, f) { return {v: v, f: f, s: 'dinero'}; }
+    function num(v) { return {v: v, s: 'cabeceraNum'}; }
     function dt(v, f) { return {v: v, f: f, s: 'dineroTotal'}; } function tt(v) { return {v: v, s: 'total'}; } function sub(v) { return {v: v, s: 'nota'}; }
 
     // Movimientos: base de la que salen todas las sumas.
@@ -503,6 +531,15 @@ var Nucleo = (function () {
 
     // Una actividad suele cruzar meses (se vende antes, se gasta después): se muestra también su resultado acumulado.
     var acum = resumen({Movimientos: estado.Movimientos.filter(function (m) { return m.fecha < fin; }), Conceptos: estado.Conceptos, Actividades: estado.Actividades}, '').actividades;
+    // Deudas a la fecha de emisión: resumen por persona y detalle de cobros.
+    var personas = activos(estado).slice().sort(function (a, b) { return a.nombre < b.nombre ? -1 : 1; }).map(function (v) { return {v: v, d: deudasDe(v, estado, hoy)}; }), Q = [[t('Deudas por voluntario al ' + fechaTexto(hoy))], [sub('No incluye el mes en curso ni los pagos que están en proceso.')], [], [h('Voluntario'), num('Cuotas'), num('Otros cobros'), num('Total')]];
+    personas.forEach(function (x) { var f = Q.length + 1; Q.push([x.v.nombre, d(x.d.cuotas.deuda), d(x.d.otras), d(x.d.total, 'B' + f + '+C' + f)]); });
+    var fq = Q.length;
+    Q.push([tt('Total')].concat(['B', 'C', 'D'].map(function (k, i) { return dt(personas.reduce(function (a, x) { return a + [x.d.cuotas.deuda, x.d.otras, x.d.total][i]; }, 0), 'SUM(' + k + '5:' + k + fq + ')'); })));
+    Q.push([], [h('Detalle de cobros'), h('Concepto'), num('Cobrado'), num('Pagado'), num('En proceso'), num('Saldo')]);
+    personas.forEach(function (x) { x.d.cobros.forEach(function (k) { var f = Q.length + 1; Q.push([x.v.nombre, k.nombre + (k.detalle ? ' · ' + k.detalle : ''), d(k.monto), d(k.pagado), d(k.proceso), d(k.saldo, 'MAX(0,C' + f + '-D' + f + '-E' + f + ')')]); }); });
+    hojas.push({nombre: 'Deudas', filas: Q, anchos: [30, 34, 16, 16, 16, 16], horizontal: true});
+
     var A = [[t('Resultado por actividad · ' + nombre)], [sub('El resultado acumulado incluye todos los movimientos de la actividad hasta el cierre del período.')], ['Actividad', 'Ingresos', 'Egresos', 'Resultado del período', 'Resultado acumulado'].map(h)];
     r.actividades.forEach(function (x) { var f = A.length + 1, y = acum.filter(function (q) { return q.id === x.id; })[0]; A.push([x.nombre, d(x.ingresos), d(x.egresos), d(x.ingresos - x.egresos, 'B' + f + '-C' + f), d(y.ingresos - y.egresos)]); });
     if (!r.actividades.length) A.push(['Sin actividades en el período']);
@@ -519,7 +556,7 @@ var Nucleo = (function () {
 
   return {TABLAS: TABLAS, CAJAS: CAJAS, MESES: MESES, CUOTAS: CUOTAS, CONFIG_INICIAL: CONFIG_INICIAL, CONCEPTOS_INICIALES: CONCEPTOS_INICIALES,
     sumarMes: sumarMes, rangoMeses: rangoMeses, nombreMes: nombreMes, fechaTexto: fechaTexto, fechaValida: fechaValida, diasEntre: diasEntre, pesos: pesos, plural: plural,
-    enPalabras: enPalabras, config: config, esSi: esSi, nombreDe: nombreDe, cajas: cajas, total: total, resumen: resumen, cuotasDe: cuotasDe, activos: activos,
+    enPalabras: enPalabras, config: config, esSi: esSi, nombreDe: nombreDe, cajas: cajas, total: total, resumen: resumen, cuotasDe: cuotasDe, deudasDe: deudasDe, activos: activos,
     repetidas: repetidas, alertas: alertas, recordatorio: recordatorio, publico: publico, comprobante: comprobante, libro: libro};
 })();
 
@@ -620,8 +657,8 @@ var Xlsx = (function () {
 
 /**
  * Operaciones de Tesorería. No sabe si guarda en Google o en la demo:
- *  - libro: leer(tabla), agregar(tabla, ficha), guardar(tabla, ficha)
- *  - env: hoy(), ahora(), uuid(), codigo(), guardarArchivo(), correo(), comprobantePdf(), sesion, verificarClave(), limite()
+ *  - libro: leer(tabla), agregar(tabla, ficha), agregarVarios(tabla, fichas), guardar(tabla, ficha), guardarVarios(tabla, fichas)
+ *  - env: hoy(), ahora(), uuid(), guardarArchivo(), correo(), comprobantePdf(), sesion, verificarClave(), limite()
  */
 var Servicio = (function () {
   'use strict';
@@ -631,7 +668,7 @@ var Servicio = (function () {
   function crear(libro, env) {
     function estado() {
       var e = {};
-      ['Config', 'Voluntarios', 'Conceptos', 'Actividades', 'Movimientos'].forEach(function (t) { e[t] = libro.leer(t); });
+      ['Config', 'Voluntarios', 'Conceptos', 'Actividades', 'Cobros', 'Movimientos'].forEach(function (t) { e[t] = libro.leer(t); });
       e.Movimientos.forEach(function (m) { m.monto = Number(m.monto) || 0; });
       return e;
     }
@@ -640,14 +677,8 @@ var Servicio = (function () {
     function monto(v) { var n = Number(v); if (!/^\d{1,9}$/.test(String(v).trim()) || n <= 0) fallar('Escribe el monto en pesos, sin puntos ni decimales.'); return n; }
     function fecha(v) { v = String(v || ''); if (!Nucleo.fechaValida(v) || v < '2015-01-01') fallar('Indica una fecha válida.'); if (v > env.hoy()) fallar('La fecha no puede estar en el futuro.'); return v; }
     function sesion(p) { return env.sesion.leer(p.token) || fallar('La sesión de administración terminó. Vuelve a entrar con tu clave.'); }
-    function normal(c) { return String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
-
-    function socio(p, e) {
-      env.limite('codigo', 60, 600, true);
-      var c = normal(p.codigo), v = c.length >= 6 && Nucleo.activos(e).filter(function (x) { return normal(x.codigo) === c; })[0];
-      if (!v) { env.limite('codigo', 60, 600); fallar('Ese código no existe o está inactivo. Pídeselo a Tesorería.'); }
-      return v;
-    }
+    /** Los voluntarios no usan clave: eligen su nombre. Todo lo que envían queda «En proceso» hasta que Tesorería lo valida. */
+    function socio(p, e) { return Nucleo.activos(e).filter(function (x) { return x.id === String(p.voluntario || ''); })[0] || fallar('Elige tu nombre en la lista.'); }
     /** Comprueba la firma real del archivo, no solo el tipo que declara el navegador. */
     function archivo(a, obligatorio) {
       if (!a || !a.base64) { if (obligatorio) fallar('Falta la foto. Sin foto no se puede enviar.'); return null; }
@@ -667,7 +698,7 @@ var Servicio = (function () {
       return e.Movimientos.filter(function (m) { return m.solicitud === solicitud; })[0];
     }
     function folio(e, m) {
-      var pre = {Ingreso: 'ING', Egreso: 'EGR', Traspaso: 'TRA', 'Saldo inicial': 'INI'}[m.tipo] + '-' + env.hoy().slice(0, 4) + '-', max = 0;
+      var pre = {Ingreso: 'ING', Egreso: 'EGR', Traspaso: 'TRA', 'Saldo inicial': 'INI'}[m.tipo] + '-' + m.fecha.slice(0, 4) + '-', max = 0;
       e.Movimientos.forEach(function (x) { if (String(x.folio).indexOf(pre) === 0) max = Math.max(max, Number(x.folio.slice(pre.length)) || 0); });
       return pre + ('000' + (max + 1)).slice(-4);
     }
@@ -686,13 +717,27 @@ var Servicio = (function () {
       return {meses: meses, monto: meses.length * c.valor};
     }
 
+    /** Asocia un ingreso a un cobro asignado, completo o como abono. */
+    function abonar(e, m, v, p) {
+      var k = Nucleo.deudasDe(v, e, env.hoy()).cobros.filter(function (x) { return x.id === p.cobro; })[0] || fallar('Ese cobro ya no existe.');
+      m.monto = monto(p.monto);
+      if (m.monto > k.saldo) fallar(k.saldo ? 'El máximo por pagar de este cobro es ' + Nucleo.pesos(k.saldo) + '.' : 'Este cobro no tiene saldo pendiente.');
+      m.cobro = k.id; m.concepto = k.concepto; m.actividad = k.actividad;
+    }
+
     var op = {
       publico: function () { return Nucleo.publico(estado(), env.hoy()); },
 
+      /** Solo nombres: el correo y el resto de la ficha los ve la administración. */
+      voluntarios: function () {
+        var e = estado();
+        return {compania: Nucleo.config(e).compania, lista: Nucleo.activos(e).map(function (v) { return {id: v.id, nombre: v.nombre}; }).sort(function (a, b) { return a.nombre < b.nombre ? -1 : 1; })};
+      },
+
       miCuenta: function (p) {
-        var e = estado(), v = socio(p, e), cfg = Nucleo.config(e);
-        return {nombre: v.nombre, desde: v.desde, compania: cfg.compania, hoy: env.hoy(), mesesAlerta: cfg.mesesAlerta, tesorero: cfg.tesorero, protesorero: cfg.protesorero,
-          cuotas: Nucleo.cuotasDe(v, e, env.hoy()),
+        var e = estado(), v = socio(p, e), cfg = Nucleo.config(e), d = Nucleo.deudasDe(v, e, env.hoy());
+        return {id: v.id, nombre: v.nombre, cobros: d.cobros, otras: d.otras, total: d.total, enProceso: d.enProceso, desde: v.desde, compania: cfg.compania, hoy: env.hoy(), mesesAlerta: cfg.mesesAlerta, tesorero: cfg.tesorero, protesorero: cfg.protesorero,
+          cuotas: d.cuotas,
           conceptos: e.Conceptos.filter(function (c) { return Nucleo.esSi(c.activo); }).map(function (c) { return {id: c.id, nombre: c.nombre, tipo: c.tipo}; }),
           actividades: e.Actividades.filter(function (a) { return Nucleo.esSi(a.activo); }).map(function (a) { return {id: a.id, nombre: a.nombre}; }),
           movimientos: e.Movimientos.filter(function (m) { return m.voluntario === v.id; }).sort(function (a, b) { return a.creado < b.creado ? 1 : -1; }).slice(0, 60).map(function (m) {
@@ -706,6 +751,7 @@ var Servicio = (function () {
       enviar: function (p) {
         var e = estado(), v = socio(p, e), ya = repetida(e, p.solicitud);
         if (ya) return {id: ya.id, repetido: true};
+        env.limite('envio', 60, 3600);
         var m = vacio(), a, concepto;
         m.voluntario = v.id; m.persona = v.nombre; m.solicitud = p.solicitud; m.creadoPor = v.nombre; m.estado = 'En proceso'; m.detalle = texto(p.detalle, 300);
         if (p.clase === 'compra') {
@@ -718,6 +764,7 @@ var Servicio = (function () {
         }
         m.fecha = fecha(p.fecha);
         if (p.clase === 'cuota') { var q = mesesLibres(e, v, p.meses); m.concepto = Nucleo.CUOTAS; m.meses = q.meses.join(','); m.monto = q.monto; }
+        else if (p.clase === 'cobro') abonar(e, m, v, p);
         else {
           concepto = buscar(e.Conceptos, p.concepto, 'el concepto');
           if (concepto.tipo !== m.tipo || concepto.id === Nucleo.CUOTAS) fallar('Elige un concepto de la lista.');
@@ -781,6 +828,7 @@ var Servicio = (function () {
           if (Nucleo.CAJAS.indexOf(p.cajaDestino) < 0 || p.cajaDestino === p.caja) fallar('Elige una caja de destino distinta.');
           m.cajaDestino = p.cajaDestino; m.monto = monto(p.monto); m.medio = 'Entre cajas';
         } else if (p.tipo === 'Saldo inicial') m.monto = monto(p.monto);
+        else if (p.cobro) { var s = buscar(e.Voluntarios, p.voluntario, 'el voluntario'); m.tipo = 'Ingreso'; m.voluntario = s.id; m.persona = s.nombre; abonar(e, m, s, p); }
         else if (p.tipo === 'Ingreso' || p.tipo === 'Egreso') {
           var c = buscar(e.Conceptos, p.concepto, 'el concepto');
           if (c.tipo !== p.tipo) fallar('El concepto no corresponde a un ' + p.tipo.toLowerCase() + '.');
@@ -814,6 +862,7 @@ var Servicio = (function () {
           var valor = texto(f.valor, 140);
           if (/^(cuotaMensual|mesesAlerta|diasEfectivo)$/.test(f.clave) && !/^\d{1,7}$/.test(valor)) fallar('Usa solo números enteros.');
           if (!valor) fallar('El valor no puede quedar vacío.');
+          if (f.clave === 'cuentasPublicas' && valor !== 'Sí' && valor !== 'No') fallar('Elige Sí o No.');
           x = e.Config.filter(function (c) { return c.clave === f.clave; })[0];
           if (x) { x.valor = valor; libro.guardar('Config', x); } else libro.agregar('Config', {clave: f.clave, valor: valor, descripcion: def[2]});
           anotar(rol, 'Cambió ajuste', f.clave, valor);
@@ -836,18 +885,74 @@ var Servicio = (function () {
           if (x.correo && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x.correo)) fallar('Revisa el correo.');
           x.desde = String(f.desde || ''); if (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(x.desde)) fallar('Indica desde qué mes paga cuota.');
           x.cuota = f.cuota === '' || f.cuota == null ? '' : /^\d{1,7}$/.test(String(f.cuota)) ? Number(f.cuota) : fallar('La cuota especial debe ser un número.');
-          if (nueva || f.nuevoCodigo) x.codigo = env.codigo();
         }
         if (nueva) libro.agregar(t, x); else libro.guardar(t, x);
         anotar(rol, nueva ? 'Agregó a ' + t : 'Editó ' + t, x.id, x.nombre);
-        return {id: x.id, codigo: x.codigo};
+        return {id: x.id};
+      },
+
+      /** Asigna un mismo cobro (cena, talonario) a varias personas. Repetirlo no lo duplica. */
+      cobrar: function (p) {
+        var rol = sesion(p), e = estado(), c = buscar(e.Conceptos, p.concepto, 'el concepto'), n = monto(p.monto), det = texto(p.detalle, 140), act = p.actividad ? buscar(e.Actividades, p.actividad, 'la actividad').id : '', ids = p.voluntarios || [];
+        if (c.tipo !== 'Ingreso' || c.id === Nucleo.CUOTAS) fallar('Elige un concepto de ingreso distinto de las cuotas.');
+        if (!ids.length) fallar('Elige al menos un voluntario.');
+        var nuevos = ids.map(function (id) { return buscar(e.Voluntarios, id, 'el voluntario'); }).filter(function (v) {
+          return !e.Cobros.some(function (x) { return x.voluntario === v.id && x.concepto === c.id && x.actividad === act && x.detalle === det && x.estado !== 'Anulado'; });
+        }).map(function (v) { return {id: env.uuid().slice(0, 13), voluntario: v.id, concepto: c.id, actividad: act, detalle: det, monto: n, creado: env.ahora(), estado: 'Vigente'}; });
+        libro.agregarVarios('Cobros', nuevos);
+        anotar(rol, 'Asignó cobro', '', c.nombre + ' ' + Nucleo.pesos(n) + ' a ' + Nucleo.plural(nuevos.length, 'persona', 'personas'));
+        return {creados: nuevos.length, repetidos: ids.length - nuevos.length};
+      },
+      anularCobro: function (p) {
+        var rol = sesion(p), e = estado(), x = buscar(e.Cobros, p.id, 'el cobro');
+        if (e.Movimientos.some(function (m) { return m.cobro === x.id && (m.estado === 'Aprobado' || m.estado === 'En proceso'); })) fallar('Este cobro ya tiene pagos. Anula primero esos pagos.');
+        x.estado = 'Anulado'; libro.guardar('Cobros', x); anotar(rol, 'Anuló cobro', x.id, Nucleo.nombreDe(e.Voluntarios, x.voluntario) + ' ' + Nucleo.pesos(x.monto));
+        return {};
+      },
+
+      /**
+       * Carga de un Excel ya revisado en pantalla. Cada fila se valida de nuevo; las que no cumplen se informan
+       * y no se guardan. El identificador de carga evita duplicar si se reintenta y permite deshacerla completa.
+       */
+      importar: function (p) {
+        var rol = sesion(p), e = estado(), lote = String(p.lote || ''), filas = p.filas || [], nuevos = [], saltadas = [], origen = texto(p.archivo, 80);
+        if (!/^[0-9a-f-]{36}$/i.test(lote)) fallar('Vuelve a elegir el archivo.');
+        if (!filas.length) fallar('No hay filas para cargar.');
+        if (filas.length > 1000) fallar('Carga como máximo 1.000 filas por vez.');
+        var hechas = {}; e.Movimientos.forEach(function (m) { if (m.lote === lote) hechas[m.solicitud] = 1; });
+        filas.slice().sort(function (a, b) { return a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0; }).forEach(function (f) {
+          var m = vacio(), sol = lote + ':' + f.n;
+          if (hechas[sol]) return;
+          try {
+            if (f.tipo !== 'Ingreso' && f.tipo !== 'Egreso') fallar('no indica si es ingreso o egreso');
+            var c = buscar(e.Conceptos, f.concepto, 'el concepto');
+            if (c.tipo !== f.tipo) fallar('el concepto no corresponde al tipo');
+            if (Nucleo.CAJAS.indexOf(f.caja) < 0) fallar('falta la caja');
+            m.tipo = f.tipo; m.fecha = fecha(f.fecha); m.monto = monto(f.monto); m.concepto = c.id; m.caja = f.caja; m.medio = f.caja === 'Banco' ? 'Transferencia' : 'Efectivo';
+            m.detalle = texto(f.detalle, 300); m.documento = texto(f.documento, 40); m.persona = texto(f.persona, 140);
+            if (f.actividad) m.actividad = buscar(e.Actividades, f.actividad, 'la actividad').id;
+            if (f.voluntario) { var v = buscar(e.Voluntarios, f.voluntario, 'el voluntario'); m.voluntario = v.id; m.persona = v.nombre; if (c.id === Nucleo.CUOTAS && (f.meses || []).length) { var q = mesesLibres(e, v, f.meses); if (q.monto !== m.monto) fallar('el monto no coincide con los meses de cuota'); m.meses = q.meses.join(','); } if (f.cobro) abonar(e, m, v, f); }
+            m.solicitud = sol; m.lote = lote; m.estado = 'Aprobado'; m.folio = folio(e, m); m.creadoPor = rol + ' · ' + origen; m.resuelto = env.ahora(); m.resueltoPor = rol;
+            e.Movimientos.push(m); nuevos.push(m);
+          } catch (x) { if (!x.visible) throw x; saltadas.push({n: f.n, motivo: x.message}); }
+        });
+        libro.agregarVarios('Movimientos', nuevos);
+        if (nuevos.length) anotar(rol, 'Cargó Excel', lote, origen + ': ' + Nucleo.plural(nuevos.length, 'movimiento', 'movimientos'));
+        return {cargados: nuevos.length, saltadas: saltadas};
+      },
+      deshacerCarga: function (p) {
+        var rol = sesion(p), e = estado(), l = e.Movimientos.filter(function (m) { return m.lote && m.lote === p.lote && m.estado === 'Aprobado'; });
+        if (!l.length) fallar('Esta carga ya no tiene movimientos vigentes.');
+        l.forEach(function (m) { m.estado = 'Anulado'; m.nota = 'Carga de Excel deshecha por ' + rol + ' el ' + env.ahora(); });
+        libro.guardarVarios('Movimientos', l); anotar(rol, 'Deshizo carga', p.lote, Nucleo.plural(l.length, 'movimiento', 'movimientos'));
+        return {anulados: l.length};
       },
 
       recordar: function (p) {
-        var rol = sesion(p), e = estado(), v = buscar(e.Voluntarios, p.voluntario, 'el voluntario'), c = Nucleo.cuotasDe(v, e, env.hoy());
+        var rol = sesion(p), e = estado(), v = buscar(e.Voluntarios, p.voluntario, 'el voluntario'), t = Nucleo.deudasDe(v, e, env.hoy()).total;
         if (!v.correo) fallar(v.nombre + ' no tiene correo registrado. Copia el mensaje y envíalo por WhatsApp.');
-        if (!c.atrasados.length) fallar(v.nombre + ' no tiene cuotas atrasadas.');
-        env.correo({para: v.correo, asunto: 'Cuotas sociales pendientes', texto: Nucleo.recordatorio(v, e, env.hoy())});
+        if (!t) fallar(v.nombre + ' no tiene deudas.');
+        env.correo({para: v.correo, asunto: 'Pagos pendientes con Tesorería', texto: Nucleo.recordatorio(v, e, env.hoy())});
         anotar(rol, 'Envió recordatorio', v.id, v.nombre);
         return {};
       }

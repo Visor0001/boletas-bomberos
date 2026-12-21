@@ -8,9 +8,9 @@ Mientras `apiUrl` esté vacío en `config.js`, la página funciona como **demost
 
 | Sección | Quién entra | Qué permite |
 | --- | --- | --- |
-| Cuentas | Cualquiera con el enlace | Saldo, ingresos y egresos por concepto, resultado de cada actividad, porcentaje de cuotas pagadas y gastos principales. Sin nombres. |
-| Mi cuenta | Voluntario, con código personal | Ver su deuda, informar un pago por transferencia o efectivo, rendir una compra con foto y descargar comprobantes. |
-| Administrar | Tesorero y protesorero, cada uno con su clave | Aprobar o rechazar, registrar movimientos, traspasos entre cajas, alertas, cobros, cuotas, Excel y ajustes. |
+| Voluntarios | Cualquiera con el enlace: elige su nombre, sin clave | Ver sus deudas de cuotas, cenas y talonarios, informar un pago por transferencia o efectivo, rendir una compra con foto y descargar comprobantes. |
+| Cuentas | Cualquiera con el enlace, o solo el administrador según Ajustes | Saldo, ingresos y egresos por concepto, resultado de cada actividad y gastos principales. Solo totales. |
+| Administrar | Tesorero y protesorero, cada uno con su clave | Aprobar o rechazar, registrar movimientos, subir Excel, asignar cobros, deudas, alertas, rendición y ajustes. |
 
 ## Reglas principales
 
@@ -20,6 +20,8 @@ Mientras `apiUrl` esté vacío en `config.js`, la página funciona como **demost
 - La foto es obligatoria en compras y transferencias. La cámara muestra un marco y avisa si falta luz o está borrosa.
 - El mes en curso no cuenta como atraso. La alerta de reglamento se activa con la cantidad de meses terminados e impagos indicada en Ajustes (inicialmente 3).
 - Una boleta con el mismo número y monto que otra se marca como posible repetida. No se rechaza sola.
+- Las cenas y talonarios se asignan como **cobros** a cada persona y admiten abonos.
+- **Subir Excel** reconoce las columnas por su título, muestra todo antes de guardar, deja sin marcar lo que ya existe y permite deshacer la carga completa. Acepta `.xlsx` y `.csv`.
 - Nada se borra: los errores se anulan con motivo y quedan en el historial.
 
 ## Activación con Google
@@ -47,11 +49,11 @@ Para cambiar una clave, vuelve a escribir la propiedad `CLAVE_…` y ejecuta `pr
 
 - La planilla, las fotos y los comprobantes quedan en el Drive privado del tesorero. Para que el protesorero abra las fotos hay que compartirle la carpeta.
 - Este repositorio y `config.js` son públicos: no guardes aquí claves, listas de voluntarios, boletas ni datos bancarios.
-- Los códigos personales permiten ver la cuenta de cada voluntario. Entrégalos en privado; se pueden renovar en Ajustes.
+- Los voluntarios entran sin clave: cualquiera con el enlace puede ver los nombres y las deudas de todos, e informar un pago a nombre de otro. Ningún envío suma hasta que Tesorería lo aprueba. La página pide a los buscadores no mostrarla.
 
 ## Desarrollo
 
-`src/nucleo.js` (reglas), `src/servicio.js` (operaciones), `src/xlsx.js` (Excel), `src/google.js` (Google), `src/demo.js` (demostración), `src/camara.js` y `src/app.js` (pantallas).
+`src/nucleo.js` (reglas), `src/servicio.js` (operaciones), `src/xlsx.js` (Excel), `src/google.js` (Google), `src/importar.js` (lectura de Excel), `src/demo.js` (demostración), `src/camara.js` y `src/app.js` (pantallas).
 
 ```text
 npm run construir   # genera apps-script/Codigo.gs

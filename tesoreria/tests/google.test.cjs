@@ -24,16 +24,19 @@ function google() {
 test('instalación, pago, aprobación, comprobante y cierre mensual', () => {
   const x = google(); assert.match(x.pedir({op: 'publico'}).error, /no termina de activar/);
   x.g.prepararTesoreria(); x.g.prepararTesoreria();
-  assert.equal(x.P.CLAVE_TESORERO, undefined, 'la clave no debe quedar guardada'); assert.equal(x.P.HUELLA_TESORERO.length, 64); assert.deepEqual(x.trig, ['cierreMensual', 'avisoSemanal']); assert.equal(x.libros.L1.hs.length, 6);
+  assert.equal(x.P.CLAVE_TESORERO, undefined, 'la clave no debe quedar guardada'); assert.equal(x.P.HUELLA_TESORERO.length, 64); assert.deepEqual(x.trig, ['cierreMensual', 'avisoSemanal']); assert.equal(x.libros.L1.hs.length, 7);
   assert.equal(x.pedir({op: 'entrar', clave: 'otra'}).ok, false); assert.equal(x.pedir({op: 'entrar', clave: 'clave-larga-2'}).datos.rol, 'Protesorero');
   const token = x.pedir({op: 'entrar', clave: 'clave-larga-1'}).datos.token, ok = p => { const r = x.pedir({token, ...p}); assert.equal(r.ok, true, r.error); return r.datos; };
   ok({op: 'ficha', tabla: 'Config', ficha: {clave: 'cuotaMensual', valor: '4000'}});
-  const v = ok({op: 'ficha', tabla: 'Voluntarios', ficha: {nombre: '=Ana Pérez', correo: 'ana@ejemplo.cl', desde: '2026-01', cuota: ''}}); assert.match(v.codigo, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
-  const hoy = ok({op: 'admin'}).hoy, s = crypto.randomUUID(), envio = {op: 'enviar', codigo: v.codigo, clase: 'cuota', medio: 'Transferencia', meses: ['2026-01', '2026-02'], fecha: hoy, solicitud: s, archivo: {base64: '/9j/4AAQ'}};
+  const v = ok({op: 'ficha', tabla: 'Voluntarios', ficha: {nombre: '=Ana Pérez', correo: 'ana@ejemplo.cl', desde: '2026-01', cuota: ''}});
+  const hoy = ok({op: 'admin'}).hoy, s = crypto.randomUUID(), envio = {op: 'enviar', voluntario: v.id, clase: 'cuota', medio: 'Transferencia', meses: ['2026-01', '2026-02'], fecha: hoy, solicitud: s, archivo: {base64: '/9j/4AAQ'}};
   const m = ok(envio); assert.equal(ok(envio).repetido, true); assert.equal(x.correos.length, 1);
   assert.equal(ok({op: 'resolver', id: m.id, aprobar: true, caja: 'Banco'}).correo, true); assert.equal(x.correos[1].to, 'ana@ejemplo.cl'); assert.equal(x.correos[1].attachments[0].m, 'application/pdf');
-  const p = ok({op: 'publico'}); assert.equal(p.saldo, 8000); assert.equal(ok({op: 'miCuenta', codigo: v.codigo}).nombre, '=Ana Pérez');
+  const p = ok({op: 'publico'}); assert.equal(p.saldo, 8000); assert.equal(ok({op: 'miCuenta', voluntario: v.id}).nombre, '=Ana Pérez');
   assert.deepEqual(x.raiz.sub.map(f => f.n), ['Respaldos', 'Comprobantes']);
+  ok({op: 'cobrar', voluntarios: [v.id], concepto: 'talonarios', monto: '20000'}); assert.equal(ok({op: 'miCuenta', voluntario: v.id}).otras, 20000);
+  const lote = crypto.randomUUID(), filas = [1, 2, 3].map(n => ({n, tipo: n === 3 ? 'Egreso' : 'Ingreso', fecha: '2026-03-0' + n, monto: 1000 * n, concepto: n === 3 ? 'aseo' : 'bingo', caja: 'Banco', detalle: '-texto', documento: '007'}));
+  assert.equal(ok({op: 'importar', lote, archivo: 'a.xlsx', filas}).cargados, 3); assert.equal(ok({op: 'publico'}).saldo, 8000); assert.equal(ok({op: 'admin'}).estado.Movimientos.at(-1).documento, '007'); assert.equal(ok({op: 'deshacerCarga', lote}).anulados, 3); assert.equal(ok({op: 'admin'}).estado.Movimientos.length, 4);
   x.g.cierreMensual(); const xl = x.correos.at(-1).attachments[0]; assert.match(xl.nombre, /^Rendicion_\d{4}-\d{2}\.xlsx$/); assert.deepEqual([...xl.d].slice(0, 4), [80, 75, 3, 4]); assert.ok([...xl.d].every(n => n >= -128 && n <= 127));
   x.g.avisoSemanal(); assert.match(x.correos.at(-1).subject, /alerta/);
 });

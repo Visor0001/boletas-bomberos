@@ -201,3 +201,29 @@ test('códigos: se validan, no se repiten y no salen por la vista de voluntarios
   assert.ok(!JSON.stringify([t.ok({op: 'voluntarios'}), t.ok({op: 'miCuenta', voluntario: 'v1'}), t.ok({op: 'publico'}), t.datos.Bitacora]).includes(c));
   t.datos.Config.push({clave: 'pagina', valor: 'https://ejemplo.cl/t/'}); assert.match(N.recordatorio(t.datos.Voluntarios[0], t.datos, HOY), new RegExp('https://ejemplo.cl/t/#mi-deuda.*' + P.bonito(c)));
 });
+test('administradores: cada código abre el libro completo; quien se quita o cambia de código queda fuera', async () => {
+  const [a, b] = [P.codigo(P.LARGO_ADMIN), P.codigo(P.LARGO_ADMIN)], e = {...montar().datos, Administradores: [{id: 'a', usuario: 'Ana_Perez', nombre: 'Ana Pérez', codigo: a}, {id: 'b', usuario: 'Luis_Soto', nombre: 'Luis Soto', codigo: b}]};
+  const s = await P.sellar(e, 'permiso-secreto', 1000), x = await P.abrirAdmin(s, P.bonito(a).toLowerCase()), y = await P.abrirAdmin(s, b);
+  assert.deepEqual([x.admin.id, y.admin.id, x.permiso], ['a', 'b', 'permiso-secreto']); assert.deepEqual(x.estado, e);
+  assert.doesNotMatch(JSON.stringify(s), /Ana|Luis|Soto|permiso-secreto/); assert.equal(await P.abrirAdmin(s, P.codigo(P.LARGO_ADMIN)), null); assert.equal(await P.abrirAdmin(s, P.codigo()), null);
+  const sin = await P.sellar({...e, Administradores: e.Administradores.slice(0, 1)}, '', 1000); assert.equal(await P.abrirAdmin(sin, b), null); await assert.rejects(P.sellar({...e, Administradores: []}, '', 1000), /administradores/);
+  assert.equal(P.usuario('Ana_Perez'), P.usuario('ana pérez'));
+  const g = await P.guardarCodigo(P.bonito(a), 'mi clave larga', 1000); assert.equal(await P.leerCodigo(g, 'mi clave larga'), a); assert.equal(await P.leerCodigo(g, 'otra clave'), null); assert.ok(!JSON.stringify(g).includes(a));
+  const pub = JSON.stringify(await P.crear(e, HOY, 1000)); assert.ok(!pub.includes(a) && !/Ana_Perez/.test(pub));
+});
+test('publicar en GitHub: un solo cambio, y se detiene si otra persona publicó antes', async () => {
+  const R = require('../src/repositorio.js'), original = globalThis.fetch, o = {repo: 'x/y', rama: 'main', token: 't'}, h = []; let actual = await R.sha('viejo'), estado = 200;
+  assert.equal(await R.sha('hola\n'), '5c1b14949828006ed75a3e8858957f86a2f7e2eb');
+  globalThis.fetch = async (u, c) => {
+    const r = u.replace('https://api.github.com/repos/x/y', ''), b = c.body && JSON.parse(c.body), j = d => ({ok: estado < 300, status: estado, json: async () => d, text: async () => 'viejo'}); h.push(c.method + ' ' + r.split('?')[0]); assert.equal(c.headers.Authorization, 'Bearer t');
+    if (r.startsWith('/git/ref/')) return j({object: {sha: 'c0'}}); if (r === '/git/commits/c0') return j({tree: {sha: 't0'}}); if (r.startsWith('/contents/')) return j([{path: 'd/privado.json', sha: actual}]);
+    if (r === '/git/blobs') return j({sha: await R.sha(b.content)}); if (r === '/git/trees') { assert.equal(b.base_tree, 't0'); assert.equal(b.tree.length, 2); return j({sha: 't1'}); } if (r === '/git/commits') { assert.deepEqual(b.parents, ['c0']); return j({sha: 'c1'}); }
+    if (r.startsWith('/git/refs/')) { assert.equal(b.force, false); return j({}); } throw new Error(r);
+  };
+  try {
+    const v = {ruta: 'd/privado.json', sha: await R.sha('viejo')}, f = {'d/publico.json': 'p', 'd/privado.json': 'nuevo'};
+    assert.equal(await R.publicar(o, f, v, 'm'), await R.sha('nuevo')); assert.equal(h.at(-1), 'PATCH /git/refs/heads/main');
+    actual = 'otro'; h.length = 0; await assert.rejects(R.publicar(o, f, v, 'm'), x => x.clase === 'otro'); assert.ok(!h.some(x => /^(POST|PATCH)/.test(x)), 'no escribe nada');
+    estado = 401; await assert.rejects(R.publicar(o, f, v, 'm'), x => x.clase === 'permiso');
+  } finally { globalThis.fetch = original; }
+});

@@ -388,7 +388,7 @@ var Nucleo = (function () {
   }
 
   function comprobante(m, estado) {
-    var cfg = config(estado), quien = m.resueltoPor === 'Protesorero' ? cfg.protesorero : cfg.tesorero;
+    var cfg = config(estado), quien = {Tesorero: cfg.tesorero, Protesorero: cfg.protesorero}[m.resueltoPor] || m.resueltoPor || cfg.tesorero;
     var medio = m.medio !== 'Efectivo' ? m.medio : m.tipo === 'Egreso' ? 'Efectivo' : 'Efectivo, recibido por ' + (m.caja === 'Efectivo protesorero' ? cfg.protesorero : cfg.tesorero);
     var concepto = nombreDe(estado.Conceptos, m.concepto) + (m.actividad ? ' · ' + nombreDe(estado.Actividades, m.actividad) : '');
     var meses = String(m.meses || '').split(',').filter(Boolean);

@@ -2,18 +2,19 @@
  * Página pública sin servidor. Prepara datos/publico.json con dos partes:
  * cuentas: solo totales de la compañía, legibles por cualquiera.
  * deudas: la cuenta de cada persona, cifrada con su código personal. Sin el código no se sabe ni de quién es.
+ * Aparte, datos/privado.json guarda el libro completo cifrado; solo lo abren los administradores con su código.
  */
 var Publicar = (function () {
   'use strict';
-  var LETRAS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ', LARGO = 12, VUELTAS = 300000;
+  var LETRAS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ', LARGO = 12, LARGO_ADMIN = 16, VUELTAS = 300000, VUELTAS_ADMIN = 600000;
   var utf = new TextEncoder();
   function azar(n) { return crypto.getRandomValues(new Uint8Array(n)); }
   function a64(b) { var s = ''; new Uint8Array(b).forEach(function (x) { s += String.fromCharCode(x); }); return btoa(s); }
   function de64(t) { return Uint8Array.from(atob(t), function (c) { return c.charCodeAt(0); }); }
   /** Doce caracteres al azar (60 bits), sin letras que se confundan con números. */
-  function codigo() { return Array.from(azar(LARGO), function (x) { return LETRAS[x % 32]; }).join(''); }
+  function codigo(largo) { return Array.from(azar(largo || LARGO), function (x) { return LETRAS[x % 32]; }).join(''); }
   function limpiar(t) { return String(t || '').toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1'); }
-  function valido(t) { return new RegExp('^[' + LETRAS + ']{' + LARGO + '}$').test(t); }
+  function valido(t, largo) { return new RegExp('^[' + LETRAS + ']{' + (largo || LARGO) + '}$').test(t); }
   function bonito(t) { return String(t || '').replace(/(.{4})(?=.)/g, '$1-'); }
 
   /** Del código salen dos valores independientes: la marca para ubicar la cuenta y la llave para abrirla. */
@@ -67,6 +68,33 @@ var Publicar = (function () {
     if (!x) return null;
     return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name: 'AES-GCM', iv: de64(x.iv)}, k.llave, de64(x.d))));
   }
-  return {codigo: codigo, limpiar: limpiar, valido: valido, bonito: bonito, cuentas: cuentas, cuenta: cuenta, conCodigo: conCodigo, crear: crear, abrir: abrir};
+
+  // ---------- Administradores ----------
+  async function comprimir(b, Clase) { return new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new Clase('gzip'))).arrayBuffer()); }
+  async function cifrar(llave, bytes) { var iv = azar(12); return {iv: a64(iv), d: a64(await crypto.subtle.encrypt({name: 'AES-GCM', iv: iv}, llave, bytes))}; }
+  async function descifrar(llave, x) { return new Uint8Array(await crypto.subtle.decrypt({name: 'AES-GCM', iv: de64(x.iv)}, llave, de64(x.d))); }
+  function llaveDe(b) { return crypto.subtle.importKey('raw', b, 'AES-GCM', false, ['encrypt', 'decrypt']); }
+  function usuario(t) { return Nucleo.norma(String(t || '').replace(/[_.\-]/g, ' ')).replace(/ /g, ''); }
+  /** Libro completo cifrado con una llave nueva cada vez; esa llave va guardada una vez por administrador. */
+  async function sellar(estado, permiso, vueltas) {
+    var admins = (estado.Administradores || []).filter(function (a) { return valido(a.codigo, LARGO_ADMIN); }), sal = azar(16), dek = azar(32), n = vueltas || VUELTAS_ADMIN;
+    if (!admins.length) throw new Error('No hay administradores con código: nadie podría abrir los datos.');
+    var llaves = await Promise.all(admins.map(async function (a) { var k = await derivar(a.codigo, sal, n), x = await cifrar(k.llave, utf.encode(JSON.stringify({id: a.id, llave: a64(dek)}))); return {m: k.marca, iv: x.iv, d: x.d}; }));
+    var todo = await cifrar(await llaveDe(dek), await comprimir(utf.encode(JSON.stringify({estado: estado, permiso: permiso || ''})), CompressionStream));
+    return {version: 1, sal: a64(sal), vueltas: n, llaves: llaves.sort(function (a, b) { return a.m < b.m ? -1 : 1; }), iv: todo.iv, d: todo.d};
+  }
+  /** Devuelve {admin, estado, permiso}, o null si ese código ya no abre los datos. */
+  async function abrirAdmin(p, cod) {
+    cod = limpiar(cod); if (!valido(cod, LARGO_ADMIN)) return null;
+    var k = await derivar(cod, de64(p.sal), p.vueltas), x = p.llaves.filter(function (y) { return y.m === k.marca; })[0];
+    if (!x) return null;
+    var texto = new TextDecoder(), l = JSON.parse(texto.decode(await descifrar(k.llave, x))), r = JSON.parse(texto.decode(await comprimir(await descifrar(await llaveDe(de64(l.llave)), p), DecompressionStream)));
+    var admin = r.estado.Administradores.filter(function (a) { return a.id === l.id; })[0];
+    return admin ? {admin: admin, estado: r.estado, permiso: r.permiso} : null;
+  }
+  /** El código queda en el equipo cifrado con la clave que elige cada administrador. La clave no se guarda ni se envía. */
+  async function guardarCodigo(cod, clave, vueltas) { var sal = azar(16), n = vueltas || VUELTAS_ADMIN, k = await derivar(clave, sal, n), x = await cifrar(k.llave, utf.encode(limpiar(cod))); return {sal: a64(sal), vueltas: n, iv: x.iv, d: x.d}; }
+  async function leerCodigo(x, clave) { try { return new TextDecoder().decode(await descifrar((await derivar(clave, de64(x.sal), x.vueltas)).llave, x)); } catch (y) { return null; } }
+  return {LARGO_ADMIN: LARGO_ADMIN, usuario: usuario, sellar: sellar, abrirAdmin: abrirAdmin, guardarCodigo: guardarCodigo, leerCodigo: leerCodigo, codigo: codigo, limpiar: limpiar, valido: valido, bonito: bonito, cuentas: cuentas, cuenta: cuenta, conCodigo: conCodigo, crear: crear, abrir: abrir};
 })();
 if (typeof module !== 'undefined') { var Nucleo = require('./nucleo.js'); module.exports = Publicar; }

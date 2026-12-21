@@ -7,7 +7,15 @@ Mientras `apiUrl` esté vacío en `config.js`, la página lee `datos/publico.jso
 - **Cuentas:** solo totales de la compañía, sin nombres.
 - **Deudas:** la cuenta de cada persona, cifrada (AES-256-GCM, con la llave derivada de su código personal de 60 bits mediante PBKDF2). El archivo no dice de quién es cada una y todas miden lo mismo.
 
-Para actualizarla: en el administrador, **Personas → Códigos y página pública**, o `node scripts/publicar.cjs respaldo.json`. El respaldo tiene datos de personas y los códigos: **no lo subas al repositorio**.
+### Administradores
+
+Entran en `#administrar` con su usuario. La primera vez en cada equipo usan su código de activación y crean su propia clave; después basta el usuario y la clave.
+
+- `datos/privado.json` guarda el libro completo cifrado (AES-256-GCM) con una llave que solo abren los códigos de los administradores, de 80 bits. La clave que cada uno crea protege ese código en su equipo: no se guarda ni se envía.
+- **Publicar cambios** actualiza `publico.json` y `privado.json` en un solo cambio de GitHub. Si otra persona publicó antes, se detiene y no pisa nada.
+- Para publicar hace falta un permiso de GitHub (*fine-grained token*, solo este repositorio, *Contents: Read and write*). El dueño lo pega una vez en **Ajustes → Administradores y GitHub** y queda dentro de `privado.json`, cifrado.
+- Al quitar a un administrador, o si un código se filtra: crea códigos nuevos, publica, y reemplaza el permiso de GitHub por otro. El historial conserva las versiones anteriores, que se abren con los códigos anteriores.
+- El respaldo que se descarga **no** está cifrado y trae datos de personas y códigos: no lo subas al repositorio.
 
 La **demostración con datos ficticios** se abre con `?demo` al final de la dirección y no envía nada.
 

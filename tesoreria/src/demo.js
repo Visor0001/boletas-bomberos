@@ -73,18 +73,19 @@ var Demo = (function () {
     return t;
   }
 
-  function crear() {
+  /** Con {datos, alCambiar} trabaja solo en memoria: así administra la página pública, sin dejar datos reales en el equipo. */
+  function crear(memoria) {
     var datos, correos = [], sesiones = {}, intentos = {};
-    try { datos = JSON.parse(localStorage.getItem(LLAVE)); } catch (x) { datos = null; }
+    if (memoria) datos = memoria.datos; else try { datos = JSON.parse(localStorage.getItem(LLAVE)); } catch (x) { datos = null; }
     // Si llegan datos iniciales más nuevos y aquí solo hubo ingresos al panel, se actualiza; si hubo cambios propios, se pregunta.
-    var ini = window.DATOS_INICIALES, nuevos = false;
+    var ini = memoria ? null : window.DATOS_INICIALES, nuevos = false;
     if (!datos || !datos.Movimientos) datos = ini || semilla();
     else if (ini && (datos.version || '') < (ini.version || '')) {
       var tocado = datos.Bitacora.slice(datos.base === undefined ? ini.baseAnterior || 0 : datos.base).some(function (b) { return !/^Entró/.test(b.accion); });
       if (tocado) nuevos = true; else datos = ini;
     }
     var lleno = false;
-    function persistir() { try { localStorage.setItem(LLAVE, JSON.stringify(datos)); lleno = false; } catch (x) { lleno = true; } }
+    function persistir() { if (memoria) { memoria.alCambiar(); return; } try { localStorage.setItem(LLAVE, JSON.stringify(datos)); lleno = false; } catch (x) { lleno = true; } }
     var servicio = Servicio.crear({
       leer: function (t) { return JSON.parse(JSON.stringify(datos[t] || [])); },
       agregar: function (t, f) { datos[t].push(JSON.parse(JSON.stringify(f))); persistir(); },
@@ -99,8 +100,10 @@ var Demo = (function () {
       verificarClave: function (c) { return {'tesorero-demo': 'Tesorero', 'protesorero-demo': 'Protesorero'}[c] || ''; },
       limite: function (n, max, seg, mirar) { var i = intentos[n] = (intentos[n] || []).filter(function (x) { return x > Date.now() - seg * 1000; }); if (i.length >= max) { var e = new Error('Demasiados intentos. Espera unos minutos.'); e.visible = true; throw e; } if (!mirar) i.push(Date.now()); }
     });
-    return {atender: function (p) { return servicio.atender(JSON.parse(JSON.stringify(p))); }, correos: correos, hayNuevos: function () { return nuevos; }, usarNuevos: function () { try { localStorage.setItem(LLAVE + '-anterior', JSON.stringify(datos)); } catch (x) { /* sin espacio */ } datos = JSON.parse(JSON.stringify(ini)); nuevos = false; persistir(); }, modo: function () { return datos.modo || 'demo'; }, sinEspacio: function () { return lleno; }, vaciar: function () { datos = vacio(); persistir(); },
-      respaldo: function () { return JSON.stringify(datos); }, restaurar: function (t) { var d = JSON.parse(t); if (!d || !Array.isArray(d.Movimientos) || !Array.isArray(d.Voluntarios) || !Array.isArray(d.Config)) throw new Error('Ese archivo no es un respaldo de Tesorería.'); Object.keys(Nucleo.TABLAS).forEach(function (k) { if (!Array.isArray(d[k])) d[k] = []; }); datos = d; persistir(); },
+    return {entrarComo: function (nombre) { var k = uuid(); sesiones[k] = nombre; return k; }, datos: function () { return datos; },
+      administradores: function (l) { if (l) { datos.Administradores = l; persistir(); } return datos.Administradores || []; },
+      atender: function (p) { return servicio.atender(JSON.parse(JSON.stringify(p))); }, correos: correos, hayNuevos: function () { return nuevos; }, usarNuevos: function () { try { localStorage.setItem(LLAVE + '-anterior', JSON.stringify(datos)); } catch (x) { /* sin espacio */ } datos = JSON.parse(JSON.stringify(ini)); nuevos = false; persistir(); }, modo: function () { return datos.modo || 'demo'; }, sinEspacio: function () { return lleno; }, vaciar: function () { datos = vacio(); persistir(); },
+      respaldo: function () { return JSON.stringify(datos); }, restaurar: function (t) { var d = JSON.parse(t); if (!d || !Array.isArray(d.Movimientos) || !Array.isArray(d.Voluntarios) || !Array.isArray(d.Config)) throw new Error('Ese archivo no es un respaldo de Tesorería.'); Object.keys(Nucleo.TABLAS).forEach(function (k) { if (!Array.isArray(d[k])) d[k] = []; }); if (!d.Administradores && datos.Administradores) d.Administradores = datos.Administradores; datos = d; persistir(); },
       reiniciar: function () { try { localStorage.removeItem(LLAVE); } catch (x) { /* nada */ } datos = window.DATOS_INICIALES ? JSON.parse(JSON.stringify(window.DATOS_INICIALES)) : semilla(); }};
   }
   return {crear: crear, semilla: semilla};

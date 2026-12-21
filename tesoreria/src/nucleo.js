@@ -7,7 +7,7 @@ var Nucleo = (function () {
 
   var TABLAS = {
     Config: ['clave', 'valor', 'descripcion'],
-    Voluntarios: ['id', 'nombre', 'cargo', 'correo', 'telefono', 'desde', 'hasta', 'cuota', 'activo', 'pagadas', 'parciales'],
+    Voluntarios: ['id', 'nombre', 'cargo', 'correo', 'telefono', 'desde', 'hasta', 'cuota', 'activo', 'pagadas', 'parciales', 'codigo'],
     Cobros: ['id', 'voluntario', 'concepto', 'actividad', 'detalle', 'monto', 'creado', 'estado', 'abonado', 'origen', 'corte'],
     Conceptos: ['id', 'nombre', 'tipo', 'activo'],
     Actividades: ['id', 'nombre', 'anio', 'activo', 'ingresos', 'egresos', 'nota'],
@@ -29,7 +29,8 @@ var Nucleo = (function () {
     ['cuotaMensual', '0', 'Valor de la cuota social mensual, en pesos'],
     ['mesesAlerta', '3', 'Meses de cuota atrasados que activan la alerta por reglamento'],
     ['diasEfectivo', '3', 'Días que puede esperar un pago en efectivo antes de generar alerta'],
-    ['cuentasPublicas', 'Sí', 'Si la sección Cuentas (saldos y totales, sin nombres) la puede ver cualquiera']
+    ['cuentasPublicas', 'Sí', 'Si la sección Cuentas (saldos y totales, sin nombres) la puede ver cualquiera'],
+    ['pagina', '', 'Dirección de la página pública donde cada persona ve su deuda con su código']
   ];
   // Los de la planilla de estados financieros de la compañía, más los que aparecen en las cajas mensuales.
   var CONCEPTOS_INICIALES = [
@@ -340,6 +341,9 @@ var Nucleo = (function () {
     return lista.sort(function (a, b) { return orden[a.nivel] - orden[b.nivel]; });
   }
 
+  function invitacion(vol, cfg) { return 'Mira tu detalle en ' + cfg.pagina + '#mi-deuda con tu código personal: ' + vol.codigo.replace(/(.{4})(?=.)/g, '$1-') + '. Es solo tuyo, no lo compartas.'; }
+  /** Mensaje para entregar el código, sin decir cuánto debe. */
+  function mensajeCodigo(vol, estado) { var cfg = config(estado); return 'Hola, ' + vol.nombre.split(' ')[0] + '. Ya puedes ver tus cuotas, bonos y cenas de la compañía. ' + invitacion(vol, cfg) + '\n\nSi algo no calza, avísame para revisarlo.\n\n' + cfg.tesorero + ' · ' + cfg.compania; }
   /** Mensaje de cobro, igual para WhatsApp y correo. */
   function recordatorio(vol, estado, hoy) {
     var cfg = config(estado), t = deudasDe(vol, estado, hoy), c = t.cuotas;
@@ -347,7 +351,7 @@ var Nucleo = (function () {
       (c.atrasados.length ? '\n• ' + plural(c.atrasados.length, 'cuota atrasada', 'cuotas atrasadas') + ' (' + c.atrasados.map(function (m) { return nombreMes(m, true); }).join(', ') + '): ' + pesos(c.deuda) : '') +
       t.cobros.filter(function (x) { return x.saldo; }).map(function (x) { return '\n• ' + x.nombre + ': ' + pesos(x.saldo); }).join('') + '\n\nTotal: ' + pesos(t.total) + '.' +
       (c.alerta ? ' Ya se alcanzó el límite de ' + plural(cfg.mesesAlerta, 'mes', 'meses') + ' del reglamento.' : '') +
-      '\n\nPuedes pagar por transferencia o en efectivo e informarlo en la página de Tesorería, eligiendo tu nombre. Si ya pagaste, responde este mensaje para corregirlo.\n\n' + cfg.tesorero + ' · ' + cfg.compania;
+      (vol.codigo && cfg.pagina ? '\n\n' + invitacion(vol, cfg) + ' Si ya pagaste, responde este mensaje para corregirlo.\n\n' : '\n\nPuedes pagar por transferencia o en efectivo e informarlo en la página de Tesorería, eligiendo tu nombre. Si ya pagaste, responde este mensaje para corregirlo.\n\n') + cfg.tesorero + ' · ' + cfg.compania;
   }
 
   /** Lo que puede ver cualquiera: totales, sin nombres ni datos de contacto. */
@@ -523,6 +527,6 @@ var Nucleo = (function () {
   return {TABLAS: TABLAS, CAJAS: CAJAS, MESES: MESES, CUOTAS: CUOTAS, CONFIG_INICIAL: CONFIG_INICIAL, CONCEPTOS_INICIALES: CONCEPTOS_INICIALES, CARGOS: CARGOS, meses: meses, rangoTexto: rangoTexto, porCobrarCuerpo: porCobrarCuerpo, cuerpoDesde: cuerpoDesde, aprobados: aprobados,
     sumarMes: sumarMes, rangoMeses: rangoMeses, nombreMes: nombreMes, fechaTexto: fechaTexto, fechaValida: fechaValida, diasEntre: diasEntre, pesos: pesos, plural: plural,
     enPalabras: enPalabras, config: config, esSi: esSi, nombreDe: nombreDe, cajas: cajas, total: total, resumen: resumen, norma: norma, buscarPersona: buscarPersona, conciliar: conciliar, dobles: dobles, cuotasDe: cuotasDe, deudasDe: deudasDe, activos: activos,
-    repetidas: repetidas, alertas: alertas, recordatorio: recordatorio, publico: publico, comprobante: comprobante, libro: libro};
+    repetidas: repetidas, alertas: alertas, recordatorio: recordatorio, mensajeCodigo: mensajeCodigo, publico: publico, comprobante: comprobante, libro: libro};
 })();
 if (typeof module !== 'undefined') module.exports = Nucleo;

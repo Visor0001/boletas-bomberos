@@ -185,3 +185,19 @@ test('volver a subir una planilla respeta lo anulado a mano, pero permite repeti
   assert.match(subir(l1), /2 movimientos nuevos/); t.ok({op: 'anular', token: tk, id: vivos()[0].id, motivo: 'Repetido'}); assert.match(subir(crypto.randomUUID()), /0 movimientos nuevos, 1 ya estaban, 1 anulado/); assert.equal(vivos().length, 1);
   t.ok({op: 'deshacerCarga', token: tk, lote: l1}); assert.match(subir(l2), /1 movimiento nuevo, 1 anulado/); assert.equal(vivos().length, 1);
 });
+const P = require('../src/publicar.js');
+test('página pública: cada código abre solo su cuenta y el archivo no revela nombres ni montos', async () => {
+  const t = montar(), tk = t.token(), [c1, c2] = [P.codigo(), P.codigo()]; assert.ok(P.valido(c1));
+  t.ok({op: 'codigos', token: tk, lista: [{id: 'v1', codigo: c1}, {id: 'v2', codigo: c2}]});
+  const r = await P.crear(t.datos, HOY, 1000), texto = JSON.stringify(r), a = await P.abrir(r.deudas, ' ' + P.bonito(c1).toLowerCase() + ' '), b = await P.abrir(r.deudas, c2);
+  assert.equal(a.nombre, 'Ana Pérez'); assert.equal(a.total, N.deudasDe(t.datos.Voluntarios[0], t.datos, HOY).total); assert.ok(a.total > 0); assert.equal(b.nombre, 'Luis Soto');
+  assert.equal(await P.abrir(r.deudas, P.codigo()), null); assert.equal(await P.abrir(r.deudas, 'corto'), null);
+  assert.doesNotMatch(texto, /Ana|Pérez|Soto|v1"|ejemplo\.cl/); assert.ok(!texto.includes(c1) && !texto.includes(c2)); assert.equal(new Set(r.deudas.lista.map(x => x.d.length)).size, 1, 'todas miden lo mismo');
+  const otra = await P.crear(t.datos, HOY, 1000); assert.notEqual(otra.deudas.lista[0].m, r.deudas.lista[0].m); assert.equal((await P.abrir(otra.deudas, c1)).nombre, 'Ana Pérez', 'el código sigue sirviendo al actualizar');
+});
+test('códigos: se validan, no se repiten y no salen por la vista de voluntarios ni en el historial', () => {
+  const t = montar(), tk = t.token(), c = P.codigo(); t.ok({op: 'codigos', token: tk, lista: [{id: 'v1', codigo: c}]});
+  t.mal({op: 'codigos', token: tk, lista: [{id: 'v2', codigo: c}]}, /crear los códigos/); t.mal({op: 'codigos', token: tk, lista: [{id: 'v2', codigo: '123'}]}, /crear los códigos/); t.mal({op: 'codigos', token: 'x', lista: []}, /./);
+  assert.ok(!JSON.stringify([t.ok({op: 'voluntarios'}), t.ok({op: 'miCuenta', voluntario: 'v1'}), t.ok({op: 'publico'}), t.datos.Bitacora]).includes(c));
+  t.datos.Config.push({clave: 'pagina', valor: 'https://ejemplo.cl/t/'}); assert.match(N.recordatorio(t.datos.Voluntarios[0], t.datos, HOY), new RegExp('https://ejemplo.cl/t/#mi-deuda.*' + P.bonito(c)));
+});

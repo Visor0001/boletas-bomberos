@@ -1,7 +1,8 @@
 {
   'use strict';
   const N = Nucleo, $ = s => document.querySelector(s), vista = $('#vista'), dlg = $('#dlg');
-  const API = (window.TESORERIA || {}).apiUrl || '', PUB = !API && !window.DATOS_INICIALES && !/[?&]demo\b/.test(location.search) && window.CUENTAS || null, demo = API || PUB ? null : Demo.crear();
+  const API = (window.TESORERIA || {}).apiUrl || '', SOLO = !API && !window.DATOS_INICIALES && !/[?&]demo\b/.test(location.search);
+  let PUB = null, demo = API || SOLO ? null : Demo.crear(); // PUB: página pública sin servidor, leída de datos/publico.json.
   const e = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   const S = {pub: null, anio: '', cuenta: null, admin: null, tab: 'inicio', foto: null, solicitud: '', lista: null, voluntario: '', imp: null, filtro: {q: '', tipo: '', estado: '', mes: ''}, anioCuotas: '', periodo: ''};
   const guardado = {get: k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } }, set: (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch { /* sin almacenamiento */ } }};
@@ -10,7 +11,7 @@
   async function pedir(op, datos = {}) {
     let r;
     // Página pública sin servidor: solo existen las cuentas, nada de personas.
-    if (PUB) { if (op === 'publico') return PUB; throw new Error('Esta página solo muestra las cuentas de la compañía.'); }
+    if (PUB) { if (op === 'publico') return PUB.cuentas; throw new Error('Esta página solo muestra las cuentas de la compañía.'); }
     if (demo) r = demo.atender({op, ...datos});
     else {
       try { r = await (await fetch(API, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify({op, ...datos})})).json(); }
@@ -33,14 +34,14 @@
     ojo: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', mas: 'M12 5v14M5 12h14', lista: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01', reloj: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3.5 2', alerta: 'M12 4l9 16H3zM12 10v4M12 17h.01', graf: 'M4 20V10M10 20V4M16 20v-7M21 20H3', persona: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0', masp: 'M10 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a8 8 0 0 1 14-5M19 15v6M16 18h6', cal: 'M4 6h16v15H4zM4 10h16M8 3v5M16 3v5', tel: 'M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A15 15 0 0 1 3 6a2 2 0 0 1 2-2', salir: 'M10 4H5v16h5M14 8l4 4-4 4M18 12H9', casa: 'M4 20V9l8-5 8 5v11M9 20v-6h6v6', etiq: 'M4 4h8l8 8-8 8-8-8zM8 8h.01', bol: 'M4 7h16v4a2 2 0 0 0 0 4v3H4v-3a2 2 0 0 0 0-4zM14 7v11', x: 'M6 6l12 12M18 6L6 18', ok: 'M5 13l4 4L19 7', cruz: 'M12 3v18M3 12h18'};
   const ico = n => `<svg viewBox="0 0 24 24" class="ic" aria-hidden="true"><path d="${IC[n]}"/></svg>`;
   const MENU = [['Inicio', 'inicio', {t: 'inicio'}], ['Movimientos', 'mov', [['Por aprobar', 'reloj', {t: 'pendientes'}], ['Nuevo ingreso', 'mas', {a: 'registrar', v: 'Ingreso'}], ['Nuevo egreso', 'mas', {a: 'registrar', v: 'Egreso'}], ['Traspaso entre cajas', 'mov', {a: 'registrar', v: 'Traspaso'}], ['Todos los movimientos', 'lista', {t: 'movimientos'}]]],
-    ['Deudas', 'deuda', [['Cuotas sociales', 'cal', {t: 'cuotas'}], ['Bonos, cenas y otros', 'bol', {t: 'cobros'}], ['Por cobrar al Cuerpo', 'casa', {t: 'cuerpo'}], ['Asignar cobro', 'mas', {a: 'cobro-nuevo'}]]], ['Personas', 'gente', [['Registrar persona', 'masp', {t: 'persona'}], ['Todas las personas', 'lista', {t: 'personas'}], ['Pegar una lista', 'gente', {a: 'pegar'}]]],
+    ['Deudas', 'deuda', [['Cuotas sociales', 'cal', {t: 'cuotas'}], ['Bonos, cenas y otros', 'bol', {t: 'cobros'}], ['Por cobrar al Cuerpo', 'casa', {t: 'cuerpo'}], ['Asignar cobro', 'mas', {a: 'cobro-nuevo'}]]], ['Personas', 'gente', [['Registrar persona', 'masp', {t: 'persona'}], ['Todas las personas', 'lista', {t: 'personas'}], ['Códigos y página pública', 'ojo', {t: 'codigos'}], ['Pegar una lista', 'gente', {a: 'pegar'}]]],
     ['Subir archivos', 'subir', {t: 'subir'}], ['Rendición', 'rend', {t: 'rendicion'}], ['Ajustes', 'ajuste', [['Datos de la compañía', 'casa', {t: 'ajustes'}], ['Actividades', 'cal', {t: 'actividades'}], ['Conceptos', 'etiq', {t: 'conceptos'}], ['Historial de cambios', 'reloj', {t: 'historial'}]]]];
   const datos = o => o.t ? `data-a="tab" data-v="${o.t}"` : o.h ? `data-a="ir" data-v="${o.h}"` : `data-a="${o.a}" data-v="${o.v || ''}"`;
   function pintarMenu() {
-    const r = ruta(), m = PUB ? [['Cuentas', 'graf', {h: '#cuentas'}], ['Ver demostración', 'ojo', {a: 'demostracion'}]] : S.token ? MENU.concat([[S.admin?.rol || 'Tesorería', 'persona', [['Ver como voluntario', 'ojo', {h: '#voluntarios'}], ['Ver cuentas públicas', 'graf', {h: '#cuentas'}], ['Salir', 'salir', {a: 'salir-admin'}]]]]) : [['Voluntarios', 'gente', {h: '#voluntarios'}], ['Cuentas', 'graf', {h: '#cuentas'}], ['Administrar', 'ajuste', {h: '#administrar'}]];
-    const act = o => o.t ? r === 'admin' && S.tab === o.t : o.h ? r === ({'#voluntarios': 'cuenta', '#cuentas': 'cuentas', '#administrar': 'admin'})[o.h] : false;
+    const r = ruta(), m = PUB ? [['Cuentas', 'graf', {h: '#cuentas'}], ['Ver mi deuda', 'persona', {h: '#mi-deuda'}], ['Demostración', 'ojo', {a: 'demostracion'}]] : S.token ? MENU.concat([[S.admin?.rol || 'Tesorería', 'persona', [['Ver como voluntario', 'ojo', {h: '#voluntarios'}], ['Ver cuentas públicas', 'graf', {h: '#cuentas'}], ['Salir', 'salir', {a: 'salir-admin'}]]]]) : [['Voluntarios', 'gente', {h: '#voluntarios'}], ['Cuentas', 'graf', {h: '#cuentas'}], ['Administrar', 'ajuste', {h: '#administrar'}]];
+    const act = o => o.t ? r === 'admin' && S.tab === o.t : o.h ? r === ({'#voluntarios': 'cuenta', '#cuentas': 'cuentas', '#administrar': 'admin', '#mi-deuda': 'deuda'})[o.h] : false;
     $('#menu').innerHTML = m.map(([t, i, o], k) => Array.isArray(o) ? `<div class="mi${k === m.length - 1 && S.token ? ' yo' : ''}"><button type="button" data-a="menu" aria-expanded="false" ${o.some(x => act(x[2])) ? 'class="act"' : ''}>${ico(i)}${e(t)}<i class="fl"></i></button><div class="sub">${o.map(x => `<button type="button" ${datos(x[2])}>${ico(x[1])}${e(x[0])}</button>`).join('')}</div></div>` : `<button type="button" ${datos(o)} ${act(o) ? 'class="act" aria-current="page"' : ''}>${ico(i)}${e(t)}</button>`).join('');
-    const b = $('#demo'); if (PUB) { b.hidden = false; b.innerHTML = '<span><b>Cuentas reales de la compañía.</b> Salen de las cajas mensuales y pueden cambiar si Tesorería las corrige. No se publican nombres ni deudas de personas.</span>'; } if (demo) { const real = demo.modo() === 'real'; b.hidden = false; b.innerHTML = real ? `${demo.hayNuevos() ? '<span><b>Hay una carga más completa preparada por Claude.</b> Aquí hiciste cambios propios: si la usas, se reemplazan. <button type="button" class="enlace" data-a="usar-nuevos">Usar la nueva</button></span>' : ''}<span><b>Datos reales en este navegador.</b> Todavía no los ven los voluntarios: falta conectar Google.${demo.sinEspacio() ? ' <b>No queda espacio: descarga un respaldo.</b>' : ''} Clave: <b>tesorero-demo</b></span><span class="fila"><button type="button" class="enlace" data-a="respaldo">Descargar respaldo</button><label class="enlace">Restaurar<input type="file" id="restaurar" accept=".json" hidden></label></span>` : `<span>Demostración con nombres y datos ficticios. Clave de administrador: <b>tesorero-demo</b></span><button type="button" data-a="reiniciar" class="enlace">Reiniciar datos</button>${window.CUENTAS ? '<button type="button" data-a="cuentas-reales" class="enlace">Ver las cuentas reales</button>' : ''}`; }
+    const b = $('#demo'); if (PUB) { b.hidden = r === 'deuda'; b.innerHTML = '<span><b>Cuentas reales de la compañía.</b> Salen de las cajas mensuales y pueden cambiar si Tesorería las corrige. Los nombres y las deudas no se muestran: cada persona ve lo suyo con su código.</span>'; } if (demo) { const real = demo.modo() === 'real'; b.hidden = false; b.innerHTML = real ? `${demo.hayNuevos() ? '<span><b>Hay una carga más completa preparada por Claude.</b> Aquí hiciste cambios propios: si la usas, se reemplazan. <button type="button" class="enlace" data-a="usar-nuevos">Usar la nueva</button></span>' : ''}<span><b>Datos reales en este navegador.</b> Lo que cambies aquí llega a los voluntarios cuando actualizas la página pública (menú Personas).${demo.sinEspacio() ? ' <b>No queda espacio: descarga un respaldo.</b>' : ''} Clave: <b>tesorero-demo</b></span><span class="fila"><button type="button" class="enlace" data-a="respaldo">Descargar respaldo</button><label class="enlace">Restaurar<input type="file" id="restaurar" accept=".json" hidden></label></span>` : `<span>Demostración con nombres y datos ficticios. Clave de administrador: <b>tesorero-demo</b></span><button type="button" data-a="reiniciar" class="enlace">Reiniciar datos</button><button type="button" data-a="cuentas-reales" class="enlace">Salir de la demostración</button>`; }
   }
   const cerrarMenus = () => { document.querySelectorAll('.mi.ab').forEach(x => { x.classList.remove('ab'); x.firstElementChild.setAttribute('aria-expanded', 'false'); }); };
 
@@ -53,7 +54,7 @@
     // Los gastos cargados desde planillas no traen foto; la columna aparece cuando ya hay boletas digitales.
     const foto = a.gastos.some(g => g.respaldo);
     const cu = N.MESES.map((m, i) => ({m, d: p.cuotas.find(c => c.mes === `${a.anio}-${String(i + 1).padStart(2, '0')}`)}));
-    return `<section class="portada"><div class="campo"><h1>En caja hay</h1><div class="num">${N.pesos(p.saldo)}</div><p>${corte(p)}: ${N.pesos(p.banco)} en el banco y ${N.pesos(p.efectivo)} en efectivo.${p.faltan ? ` Falta incorporar ${N.plural(p.faltan, 'mes', 'meses')}.` : ''}</p></div>
+    return `<section class="portada"><div class="campo"><h1>En caja hay</h1><div class="num">${N.pesos(p.saldo)}</div><p>${corte(p)}: ${N.pesos(p.banco)} en el banco y ${N.pesos(p.efectivo)} en efectivo.${p.faltan ? ` Falta incorporar ${N.plural(p.faltan, 'mes', 'meses')}.` : ''}</p>${PUB ? '<div><button type="button" class="btn" data-a="ir" data-v="#mi-deuda">Ver mi deuda</button></div>' : ''}</div>
       <div class="graf"><div class="fila entre"><h2>${!a.ingresos && !a.egresos ? `${e(a.anio)}: todavía no hay movimientos cargados` : ''}${!a.ingresos && !a.egresos ? '<span hidden>' : '<span>'}${e(a.anio)}: ${res >= 0 ? 'entró' : 'salió'} ${N.pesos(Math.abs(res))} más de lo que ${res >= 0 ? 'salió' : 'entró'}</span></h2><div class="seg" role="group" aria-label="Año">${p.anios.map(x => `<button type="button" data-a="anio" data-v="${e(x.anio)}" aria-pressed="${x === a}">${e(x.anio)}</button>`).join('')}</div></div>
       <p class="clave" style="margin-top:12px"><span>${punto('entra')}Ingresos ${N.pesos(a.ingresos)}</span><span>${punto('sale')}Egresos ${N.pesos(a.egresos)}</span></p><svg class="barras" id="graf" role="img" aria-label="Ingresos y egresos por mes de ${e(a.anio)}"></svg></div></section>
     <section class="banda sua"><div class="in dos"><div><h2>De dónde entró</h2>${barras('Ingreso', 'entra')}</div><div><h2>En qué se gastó</h2>${barras('Egreso', 'sale')}</div></div></section>
@@ -95,6 +96,19 @@
         <button type="button" data-a="nuevo" data-v="compra"><svg viewBox="0 0 24 24"><path d="M4 8h4l2-3h4l2 3h4v12H4z"/><circle cx="12" cy="14" r="3.5"/></svg><b>Rendir una compra</b><span>Con foto de la boleta</span></button></div>
       ${meses.length ? `<div class="pila"><h2>Cuotas mes a mes</h2><div class="meses">${meses.map(m => `<div class="${q.mes[m].replace(' ', '-')}">${N.nombreMes(m, true)}<small>${{pagado: 'Pagada', proceso: 'En proceso', atrasado: 'Atrasada', 'por pagar': 'Por pagar'}[q.mes[m]]}</small></div>`).join('')}</div>${adel ? `<p>También tienes pagado por adelantado hasta ${N.nombreMes(adel)}.</p>` : ''}</div>` : ''}
       <div class="pila"><h2>Envíos y comprobantes</h2>${c.movimientos.slice(0, S.todos ? 60 : 5).map(tarjetaMia).join('') || '<p>Todavía no hay envíos.</p>'}${c.movimientos.length > 5 && !S.todos ? `<div><button type="button" class="btn" data-a="todos">Ver los ${c.movimientos.length}</button></div>` : ''}</div></div></section>`;
+  }
+  // ---------- Mi deuda, en la página pública: se abre con el código personal ----------
+  function verDeuda() {
+    const c = S.deuda;
+    if (!c) return `<section class="banda"><form class="in pila angosto" data-f="codigo" data-listo="Buscando…"><div><h1>Ver mi deuda</h1><p style="margin-top:8px">Escribe el código personal que te envió Tesorería. Solo abre tu cuenta.</p></div>${campo('Código personal', '<input name="codigo" id="m-codigo" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="20" placeholder="XXXX-XXXX-XXXX" required>')}<label class="fila"><input type="checkbox" name="recordar"> Recordarlo en este teléfono</label><div class="error" hidden></div><div><button class="btn p">Ver mi deuda</button></div><p><small>¿No tienes código o no funciona? Pídeselo al tesorero.</small></p></form></section>`;
+    const q = c.cuotas, n = q.atrasados.length, d = c.cobros.filter(x => x.saldo), al = q.alerta ? ['ma', `Tienes ${N.plural(n, 'cuota atrasada', 'cuotas atrasadas')} y llegaste al límite de ${N.plural(c.limite, 'mes', 'meses')} del reglamento. Regulariza tu pago o habla con Tesorería.`] : c.total ? ['es', n ? 'Ponte al día antes de llegar al límite de cuotas del reglamento.' : 'Tus cuotas están al día; queda pendiente lo que aparece abajo.'] : q.sinDatos ? ['es', 'Todavía no hay datos de tus cuotas. Pídele a Tesorería que complete tu ficha.'] : ['', 'No tienes nada pendiente.'];
+    const fila = (t, x, m) => `<li><div><b>${e(t)}</b><p>${e(x)}</p></div><b class="mt">${N.pesos(m)}</b></li>`;
+    return `<section class="banda"><div class="in pila" style="gap:28px"><div class="fila entre"><h1>${e(c.nombre)}</h1><button type="button" class="btn" data-a="salir-deuda">Salir</button></div>
+      <div class="estado ${al[0]}"><h2>${c.total ? 'Debes ' + N.pesos(c.total) : q.sinDatos ? 'Sin deudas registradas' : 'Estás al día'}</h2><p>${al[1]}</p></div>
+      ${c.total ? `<div><h2>Lo que debes</h2><ul class="debe">${n ? fila(N.plural(n, 'cuota atrasada', 'cuotas atrasadas'), N.rangoTexto(q.atrasados), q.deuda) : ''}${d.map(x => fila(x.nombre, [x.detalle, x.pagado && 'abonaste ' + N.pesos(x.pagado) + ' de ' + N.pesos(x.monto)].filter(Boolean).join(' · '), x.saldo)).join('')}</ul></div>` : ''}
+      ${q.hasta ? `<p>Último mes de cuota pagado: <b>${N.nombreMes(q.hasta)}</b>.</p>` : ''}
+      <p class="aviso-c">Actualizado el ${fechaLarga(c.hoy)}, con las cajas cargadas hasta ${N.nombreMes(c.ultimo)}. Si pagaste después, todavía no aparece. Si algo no calza, avísale a Tesorería.</p>
+      ${c.pagos.length ? `<div class="pila"><h2>Pagos registrados a tu nombre</h2><table><tbody>${c.pagos.map(m => `<tr><td class="nw">${N.fechaTexto(m.fecha)}</td><td>${e(m.texto)}${m.meses ? `<br><small>${N.rangoTexto(m.meses.split(','))}</small>` : ''}</td><td class="n">${N.pesos(m.monto)}</td></tr>`).join('')}</tbody></table></div>` : ''}</div></section>`;
   }
   function pasos(m) {
     const ef = m.medio === 'Efectivo' && m.tipo === 'Ingreso', malo = m.estado === 'Rechazado' || m.estado === 'Anulado', ok = m.estado === 'Aprobado';
@@ -162,7 +176,7 @@
   }
 
   // ---------- Administración ----------
-  const VISTAS = {inicio: () => admInicio(), pendientes: () => admPendientes(), movimientos: () => admMovs(), subir: () => admSubir(), importar: () => admImportar(), cuotas: () => admCuotas(), cobros: () => admCobros(), cuerpo: () => admCuerpo(), personas: () => admPersonas(), persona: () => admPersona(), rendicion: () => admRend(), ajustes: () => admAjustes(), actividades: () => admActividades(), conceptos: () => admConceptos(), historial: () => admHistorial()};
+  const VISTAS = {inicio: () => admInicio(), pendientes: () => admPendientes(), movimientos: () => admMovs(), subir: () => admSubir(), importar: () => admImportar(), cuotas: () => admCuotas(), cobros: () => admCobros(), cuerpo: () => admCuerpo(), personas: () => admPersonas(), persona: () => admPersona(), rendicion: () => admRend(), ajustes: () => admAjustes(), actividades: () => admActividades(), conceptos: () => admConceptos(), historial: () => admHistorial(), codigos: () => admCodigos()};
   function verAdmin() {
     if (!S.admin) return `<section class="banda"><form class="entrar" data-f="clave"><h1>Administrar</h1><p>Acceso para el tesorero y el protesorero. Cada uno usa su propia clave, así queda registrado quién aprobó cada movimiento.</p>${campo('Clave', '<input type="password" id="clave" name="clave" autocomplete="current-password" required>')}<div class="error" hidden></div><button class="btn p">Entrar</button></form></section>`;
     return `<section class="panel"><div class="in pila">${VISTAS[S.tab]()}</div></section>`;
@@ -243,6 +257,13 @@
   function admPersonas() {
     const T = est().Voluntarios.map(v => ({v, d: N.deudasDe(v, est(), S.admin.hoy)})), n = k => T.filter(x => grupoP(x) === k).length;
     return titulo('Personas', 'Quienes aparecen para elegir su nombre son las personas activas.', '<button type="button" class="btn p" data-a="tab" data-v="persona">Registrar persona</button><button type="button" class="btn" data-a="pegar">Pegar una lista</button>') + pildoras('pilPer', [['activos', 'Activos', T.length - n('inactivo')], ['limite', 'Límite superado', n('limite')], ['deuda', 'Con deuda', n('deuda')], ['dia', 'Al día', n('dia')], ['sin', 'Sin datos', n('sin')], ['inactivo', 'Inactivos', n('inactivo')]], S.pilPer || 'activos') + `<section class="tj">${campo('Buscar', `<input type="search" id="q-per" value="${e(S.qPer || '')}" placeholder="Nombre, apellido o cargo">`, 'busca')}<div id="lista-per" style="margin-top:14px">${listaPersonas()}</div></section>`;
+  }
+  function admCodigos() {
+    const E = est(), l = N.activos(E).slice().sort((a, b) => a.nombre.localeCompare(b.nombre)), sin = l.filter(v => !v.codigo).length, pag = N.config(E).pagina;
+    if (API) return titulo('Códigos y página pública', 'Con Google conectado la página se actualiza sola y no hacen falta códigos.');
+    return titulo('Códigos y página pública', 'Cada persona ve solo su deuda, con su código personal.', sin ? `<button type="button" class="btn p" data-a="crear-codigos">Crear ${N.plural(sin, 'código que falta', 'códigos que faltan')}</button>` : '') +
+      `<section class="tj pila"><header><h2>${ico('subir')}Actualizar la página pública</h2></header><p>Hazlo cada vez que cargues una caja, registres un pago o cambies un código.</p><ol class="lista-pasos"><li>Descarga el archivo <b>publico.json</b>. Las deudas van cifradas. <button type="button" class="btn ch p" data-a="publicar">Descargar publico.json</button></li><li>Abre GitHub con <a href="https://github.com/Visor0001/boletas-bomberos/upload/main/tesoreria/datos" target="_blank" rel="noopener">este enlace</a> y arrastra ahí el archivo. Tiene que llamarse exactamente <b>publico.json</b>.</li><li>Presiona <b>Commit changes</b>. En unos minutos queda al día.</li></ol></section>
+      <section class="tj"><table class="stack"><thead><tr><th>Persona</th><th>Código</th><th></th></tr></thead><tbody>${l.map(v => `<tr><td data-l="Persona"><b>${e(v.nombre)}</b></td><td data-l="Código"><code>${v.codigo ? e(Publicar.bonito(v.codigo)) : 'Sin código'}</code></td><td data-l="Acciones"><div class="fila">${v.codigo && pag ? `<button type="button" class="btn ch" data-a="mensaje-codigo" data-v="${e(v.id)}">Mensaje</button>` : ''}<button type="button" class="btn ch" data-a="codigo-nuevo" data-v="${e(v.id)}">${v.codigo ? 'Cambiar' : 'Crear'}</button></div></td></tr>`).join('')}</tbody></table></section>`;
   }
   function admPersona() {
     const x = est().Voluntarios.find(v => v.id === S.persona) || {nombre: '', cargo: 'Voluntario', correo: '', telefono: '', desde: S.admin.hoy.slice(0, 7), hasta: '', cuota: '', activo: 'Sí'}, id = x.id || '', sec = (i, t, c) => `<fieldset class="sec"><legend>${ico(i)}${t}</legend><div class="formu">${c}</div></fieldset>`, cargos = [...new Set(N.CARGOS.concat(x.cargo || []))];
@@ -408,25 +429,31 @@
   }
 
   // ---------- Navegación y eventos ----------
-  const ruta = () => PUB ? 'cuentas' : ({'#cuentas': 'cuentas', '#administrar': 'admin'}[location.hash] || 'cuenta');
+  const ruta = () => PUB ? (/^#(mi-deuda|voluntarios)$/.test(location.hash) ? 'deuda' : 'cuentas') : ({'#cuentas': 'cuentas', '#administrar': 'admin'}[location.hash] || 'cuenta');
   function listo() { pintarMenu(); ro.disconnect(); if ($('#graf')) { dibujar(); ro.observe($('#graf')); } }
   async function pintar() {
     const r = ruta(); document.body.classList.remove('mab');
     try {
       if (r === 'cuentas') { S.pub = await pedir('publico'); $('#compania').textContent = S.pub.compania; if (S.pub.cerrada) { pintarMenu(); vista.innerHTML = '<div class="espera"><h1>Las cuentas solo las ve Tesorería</h1></div>'; return; } }
+      if (r === 'deuda') { $('#compania').textContent = PUB.cuentas.compania; const k = guardado.get('tesoreria-codigo'); if (!S.deuda && k) { S.deuda = await Publicar.abrir(PUB.deudas, k); if (!S.deuda) guardado.set('tesoreria-codigo', ''); } }
       if (r === 'cuenta') { const v = S.voluntario || guardado.get('tesoreria-voluntario'); S.cuenta = null; if (v) try { S.cuenta = await pedir('miCuenta', {voluntario: v}); S.voluntario = v; } catch { S.voluntario = ''; guardado.set('tesoreria-voluntario', ''); } if (!S.cuenta) { const l = await pedir('voluntarios'); S.lista = l.lista; $('#compania').textContent = l.compania; } else $('#compania').textContent = S.cuenta.compania; }
       if (r === 'admin' && S.token) { S.admin = await pedir('admin', {token: S.token}); $('#compania').textContent = N.config(S.admin.estado).compania; }
       if (r !== ruta()) return;
-      vista.innerHTML = {cuentas: verCuentas, cuenta: verCuenta, admin: verAdmin}[r](); listo();
+      vista.innerHTML = {cuentas: verCuentas, cuenta: verCuenta, admin: verAdmin, deuda: verDeuda}[r](); listo();
     } catch (x) { if (r === 'admin' && !S.token) vista.innerHTML = verAdmin(); else vista.innerHTML = `<div class="espera pila"><p>${e(x.message)}</p><div><button type="button" class="btn" data-a="recargar">Reintentar</button></div></div>`; }
   }
   const acciones = {
-    cerrar: () => dlg.close(), recargar: pintar, demostracion: () => { location.href = '?demo#voluntarios'; }, 'cuentas-reales': () => { location.href = location.pathname; }, reiniciar: () => { demo.reiniciar(); S.token = S.voluntario = ''; S.admin = S.cuenta = S.imp = null; guardado.set('tesoreria-voluntario', ''); avisar('Datos de ejemplo reiniciados.'); pintar(); },
+    cerrar: () => dlg.close(), recargar: pintar, 'salir-deuda': () => { S.deuda = null; guardado.set('tesoreria-codigo', ''); pintar(); scrollTo(0, 0); }, demostracion: () => { location.href = '?demo#voluntarios'; }, 'cuentas-reales': () => { location.href = location.pathname; }, reiniciar: () => { demo.reiniciar(); S.token = S.voluntario = ''; S.admin = S.cuenta = S.imp = null; guardado.set('tesoreria-voluntario', ''); avisar('Datos de ejemplo reiniciados.'); pintar(); },
     anio: v => { S.anio = v; vista.innerHTML = verCuentas(); listo(); }, 'anio-cuotas': v => { S.anioCuotas = v; vista.innerHTML = verAdmin(); }, tab: v => { if (dlg.open) dlg.close(); if (v === 'persona') S.persona = ''; S.tab = v; S.docs = v === 'subir' ? S.docs : null; document.body.classList.remove('mab'); if (ruta() !== 'admin') { location.hash = '#administrar'; return; } vista.innerHTML = verAdmin(); listo(); scrollTo(0, 0); },
     menu: (v, b) => { const p = b.parentElement, ab = p.classList.contains('ab'); cerrarMenus(); $('#menu').classList.remove('no'); if (!ab) { p.classList.add('ab'); b.setAttribute('aria-expanded', 'true'); } }, hamb: () => document.body.classList.toggle('mab'), ir: v => { document.body.classList.remove('mab'); location.hash === v ? pintar() : location.hash = v; },
     pil: (v, b) => { S[b.dataset.g] = v; vista.innerHTML = verAdmin(); }, 'persona-ver': verPersona, 'editar-persona': v => { if (dlg.open) dlg.close(); S.persona = v; S.tab = 'persona'; vista.innerHTML = verAdmin(); listo(); scrollTo(0, 0); }, 'cuerpo-estado': async v => { await pedir('cuerpoEstado', {token: S.token, id: v}); await pintar(); },
     'otros-archivos': () => { S.docs = null; vista.innerHTML = verAdmin(); }, 'guardar-docs': (v, b) => guardarDocs(b), 'confirmar-docs': () => { S.confirmado = true; dlg.close(); return guardarDocs($('[data-a=guardar-docs]')); }, suelta: v => abrirExcel(S.docs.sueltas[v]), 'ir-inicio': () => acciones.tab('inicio'),
     'usar-nuevos': () => { demo.usarNuevos(); avisar('Listo. Se cargaron los datos nuevos.'); return pintar(); },
+    'crear-codigos': async () => { const r = await pedir('codigos', {token: S.token, lista: N.activos(est()).filter(v => !v.codigo).map(v => ({id: v.id, codigo: Publicar.codigo()}))}); await pintar(); avisar(N.plural(r.creados, 'código creado', 'códigos creados') + '. Falta actualizar la página pública.'); },
+    'codigo-nuevo': v => { const x = est().Voluntarios.find(y => y.id === v); if (!x.codigo) return acciones['codigo-si'](v); dialogo('Cambiar el código', `<p>El código actual de <b>${e(x.nombre)}</b> dejará de funcionar cuando actualices la página pública. Tendrás que enviarle el nuevo.</p><div><button type="button" class="btn p" data-a="codigo-si" data-v="${e(v)}">Crear uno nuevo</button></div>`); },
+    'codigo-si': async v => { await pedir('codigos', {token: S.token, lista: [{id: v, codigo: Publicar.codigo()}]}); if (dlg.open) dlg.close(); await pintar(); avisar('Código creado. Falta actualizar la página pública.'); },
+    'mensaje-codigo': v => { const x = est().Voluntarios.find(y => y.id === v); dialogo('Código de ' + x.nombre, `<pre class="msg" id="msg">${e(N.mensajeCodigo(x, est()))}</pre><div class="fila"><button type="button" class="btn p" data-a="copiar">Copiar para WhatsApp</button></div>`); },
+    publicar: async (v, b) => { b.disabled = true; const t = b.textContent; b.textContent = 'Preparando…'; try { await guardarArchivo('publico.json', JSON.stringify(await Publicar.crear(est(), S.admin.hoy)), 'application/json'); } finally { b.disabled = false; b.textContent = t; } },
     respaldo: () => guardarArchivo('Respaldo_tesoreria_' + N.fechaTexto(new Date().toLocaleDateString('en-CA')) + '.json', demo.respaldo(), 'application/json'),
     reclasificar: v => { const m = est().Movimientos.find(x => x.id === v); dialogo('Cambiar concepto', `<form class="pila" data-f="reclasificar" data-id="${e(v)}"><p>${e(m.detalle)} · <b>${N.pesos(m.monto)}</b></p><div class="formu">${campo('Concepto', `<select name="concepto" id="q-concepto">${est().Conceptos.filter(c => c.tipo === m.tipo && (c.id === N.CUOTAS) === (m.concepto === N.CUOTAS) && N.esSi(c.activo)).map(c => op(c.id, c.nombre, m.concepto)).join('')}</select>`)}${campo('Actividad', `<select name="actividad" id="q-actividad">${op('', 'Ninguna', m.actividad)}${est().Actividades.map(a => op(a.id, a.nombre, m.actividad)).join('')}</select>`)}${m.tipo === 'Ingreso' && !m.voluntario ? campo('¿Quién pagó?', `<select name="voluntario" id="q-voluntario">${op('', 'Sin asignar', '')}${N.activos(est()).map(v => op(v.id, v.nombre, '')).join('')}</select>`) : ''}</div><div class="error" hidden></div><button class="btn p">Guardar</button></form>`); },
     mas: () => { S.max = (S.max || 60) + 100; $('#lista').innerHTML = listaMovs(); },
@@ -481,6 +508,10 @@
     reclasificar: async (d, f) => { await pedir('reclasificar', {token: S.token, id: f.dataset.id, ...d}); dlg.close(); await pintar(); avisar('Concepto actualizado.'); },
     cobrar: async (d, f) => { const r = await pedir('cobrar', {...d, token: S.token, voluntarios: [...f.querySelectorAll('[name=quien]:checked')].map(x => x.value)}); dlg.close(); await pintar(); avisar('Cobro asignado a ' + N.plural(r.creados, 'persona', 'personas') + (r.repetidos ? '. ' + r.repetidos + ' ya lo tenían.' : '.')); },
     deshacer: async (d, f) => { const r = await pedir('deshacerCarga', {token: S.token, lote: f.dataset.id}); dlg.close(); await pintar(); avisar(N.plural(r.anulados, 'movimiento anulado', 'movimientos anulados') + '.'); },
+    codigo: async d => {
+      const c = await Publicar.abrir(PUB.deudas, d.codigo); if (!c) throw new Error('Ese código no abre ninguna cuenta. Revísalo o pídele uno nuevo a Tesorería.');
+      if (d.recordar) guardado.set('tesoreria-codigo', Publicar.limpiar(d.codigo)); S.deuda = c; await pintar(); scrollTo(0, 0);
+    },
     clave: async d => { const r = await pedir('entrar', {clave: d.clave}); S.token = r.token; S.tab = 'inicio'; S.imp = S.docs = null; await pintar(); },
     enviar: async (d, f) => {
       if (d.medio !== 'Efectivo' && !S.foto) throw new Error(S.clase === 'compra' ? 'Falta la foto de la boleta.' : 'Falta la foto o captura de la transferencia.');
@@ -501,10 +532,17 @@
   };
   document.addEventListener('submit', async ev => {
     ev.preventDefault(); const f = ev.target, b = f.querySelector('button.p:not([type=button])'), caja = [...f.querySelectorAll('.error')].pop(); if (f.dataset.f === 'nada') return;
-    if (caja) caja.hidden = true; if (!f.reportValidity()) return; const t = b.textContent; b.disabled = true; b.textContent = 'Guardando…';
+    if (caja) caja.hidden = true; if (!f.reportValidity()) return; const t = b.textContent; b.disabled = true; b.textContent = f.dataset.listo || 'Guardando…';
     try { await formularios[f.dataset.f](Object.fromEntries(new FormData(f)), f); } catch (x) { if (caja?.isConnected) { caja.textContent = x.message; caja.hidden = false; caja.scrollIntoView({block: 'nearest'}); } else avisar(x.message); } finally { b.disabled = false; b.textContent = t; }
   });
-  addEventListener('hashchange', () => { pintar(); scrollTo(0, 0); });
-  if (demo) $('#demo').hidden = false;
-  pintar();
+  addEventListener('hashchange', () => { if (SOLO && !PUB && !demo) return; pintar(); scrollTo(0, 0); });
+  async function arrancar() {
+    if (SOLO && !PUB) try {
+      const x = await fetch('datos/publico.json', {cache: 'no-cache'});
+      if (x.ok) PUB = await x.json(); else if (x.status === 404) demo = Demo.crear(); else throw new Error();
+    } catch { vista.innerHTML = '<div class="espera pila"><p>No se pudieron cargar los datos. Revisa tu conexión.</p><div><button type="button" class="btn" data-a="arrancar">Reintentar</button></div></div>'; return; }
+    pintar();
+  }
+  acciones.arrancar = arrancar;
+  arrancar();
 }

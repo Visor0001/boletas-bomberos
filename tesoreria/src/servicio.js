@@ -323,6 +323,20 @@ var Servicio = (function () {
         return {anulados: l.length};
       },
 
+      /** Guarda códigos personales generados en el navegador. El historial dice a cuántos, nunca cuál. */
+      codigos: function (p) {
+        var rol = sesion(p), e = estado(), l = Array.isArray(p.lista) ? p.lista : [], usados = {}, cambian = [];
+        e.Voluntarios.forEach(function (v) { if (v.codigo && !l.some(function (x) { return x.id === v.id; })) usados[v.codigo] = 1; });
+        l.forEach(function (x) {
+          var v = buscar(e.Voluntarios, x.id, 'la persona'), c = String(x.codigo || '');
+          if (!/^[0-9A-HJKMNP-TV-Z]{12}$/.test(c) || usados[c]) fallar('Vuelve a crear los códigos.');
+          usados[c] = 1; v.codigo = c; cambian.push(v);
+        });
+        if (!cambian.length) fallar('No hay códigos nuevos que guardar.');
+        libro.guardarVarios('Voluntarios', cambian); anotar(rol, 'Creó códigos', '', cambian.length === 1 ? cambian[0].nombre : Nucleo.plural(cambian.length, 'persona', 'personas'));
+        return {creados: cambian.length};
+      },
+
       recordar: function (p) {
         var rol = sesion(p), e = estado(), v = buscar(e.Voluntarios, p.voluntario, 'el voluntario'), t = Nucleo.deudasDe(v, e, env.hoy()).total;
         if (!v.correo) fallar(v.nombre + ' no tiene correo registrado. Copia el mensaje y envíalo por WhatsApp.');

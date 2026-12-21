@@ -2,9 +2,14 @@
 
 Sistema web para llevar la tesorería de una compañía de Bomberos: ingresos y egresos, cuotas sociales, actividades, boletas con foto, comprobantes y rendición mensual o anual en Excel.
 
-Mientras `apiUrl` esté vacío en `config.js`, la página muestra las **cuentas públicas** de `src/cuentas.js` (solo totales, sin nombres ni deudas). La **demostración con datos ficticios** se abre con `?demo` al final de la dirección y no envía nada.
+Mientras `apiUrl` esté vacío en `config.js`, la página lee `datos/publico.json`, que tiene dos partes:
 
-Para actualizar las cuentas públicas: `node scripts/cuentas.cjs respaldo.json` y `npm test`. El respaldo tiene datos de personas: **no lo subas al repositorio**.
+- **Cuentas:** solo totales de la compañía, sin nombres.
+- **Deudas:** la cuenta de cada persona, cifrada (AES-256-GCM, con la llave derivada de su código personal de 60 bits mediante PBKDF2). El archivo no dice de quién es cada una y todas miden lo mismo.
+
+Para actualizarla: en el administrador, **Personas → Códigos y página pública**, o `node scripts/publicar.cjs respaldo.json`. El respaldo tiene datos de personas y los códigos: **no lo subas al repositorio**.
+
+La **demostración con datos ficticios** se abre con `?demo` al final de la dirección y no envía nada.
 
 ## Qué hace
 

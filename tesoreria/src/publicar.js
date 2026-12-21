@@ -2,6 +2,7 @@
  * Página pública sin servidor. Prepara datos/publico.json con dos partes:
  * cuentas: solo totales de la compañía, legibles por cualquiera.
  * deudas: la cuenta de cada persona, cifrada con su código personal. Sin el código no se sabe ni de quién es.
+ * grupo: las cuentas de todos, cifradas con la llave del enlace que se manda a la compañía. Solo existe si se creó ese enlace.
  * Aparte, datos/privado.json guarda el libro completo cifrado; solo lo abren los administradores con su código.
  */
 var Publicar = (function () {
@@ -59,7 +60,22 @@ var Publicar = (function () {
       return {m: k.marca, iv: a64(iv), d: a64(await crypto.subtle.encrypt({name: 'AES-GCM', iv: iv}, k.llave, t))};
     }));
     lista.sort(function (a, b) { return a.m < b.m ? -1 : 1; });
-    return {version: 1, cuentas: cuentas(estado, hoy), deudas: {sal: a64(sal), vueltas: vueltas || VUELTAS, lista: lista}};
+    var r = {version: 1, cuentas: cuentas(estado, hoy), deudas: {sal: a64(sal), vueltas: vueltas || VUELTAS, lista: lista}};
+    if (valido(estado.EnlaceGrupo || '', LARGO_ADMIN)) r.grupo = await paraGrupo(estado, hoy, vueltas || VUELTAS);
+    return r;
+  }
+  /** Enlace para toda la compañía: con él se elige el nombre, sin escribir códigos. La llave viaja en el enlace y no está en el archivo. */
+  async function paraGrupo(estado, hoy, vueltas) {
+    var sal = azar(16), k = await derivar(estado.EnlaceGrupo, sal, vueltas), l = estado.Voluntarios.filter(function (v) { return Nucleo.esSi(v.activo); }).map(function (v) { return cuenta(v, estado, hoy); });
+    l.sort(function (a, b) { return a.nombre.localeCompare(b.nombre); });
+    var x = await cifrar(k.llave, await comprimir(utf.encode(JSON.stringify(l)), CompressionStream));
+    return {sal: a64(sal), vueltas: vueltas, m: k.marca, iv: x.iv, d: x.d};
+  }
+  /** Devuelve las cuentas de todos, o null si el enlace ya no sirve. */
+  async function abrirGrupo(g, llave) {
+    llave = limpiar(llave); if (!g || !valido(llave, LARGO_ADMIN)) return null;
+    var k = await derivar(llave, de64(g.sal), g.vueltas); if (k.marca !== g.m) return null;
+    return JSON.parse(new TextDecoder().decode(await comprimir(await descifrar(k.llave, g), DecompressionStream)));
   }
   /** Devuelve la cuenta que abre ese código, o null si no existe. */
   async function abrir(deudas, cod) {
@@ -95,6 +111,6 @@ var Publicar = (function () {
   /** El código queda en el equipo cifrado con la clave que elige cada administrador. La clave no se guarda ni se envía. */
   async function guardarCodigo(cod, clave, vueltas) { var sal = azar(16), n = vueltas || VUELTAS_ADMIN, k = await derivar(clave, sal, n), x = await cifrar(k.llave, utf.encode(limpiar(cod))); return {sal: a64(sal), vueltas: n, iv: x.iv, d: x.d}; }
   async function leerCodigo(x, clave) { try { return new TextDecoder().decode(await descifrar((await derivar(clave, de64(x.sal), x.vueltas)).llave, x)); } catch (y) { return null; } }
-  return {LARGO_ADMIN: LARGO_ADMIN, usuario: usuario, sellar: sellar, abrirAdmin: abrirAdmin, guardarCodigo: guardarCodigo, leerCodigo: leerCodigo, codigo: codigo, limpiar: limpiar, valido: valido, bonito: bonito, cuentas: cuentas, cuenta: cuenta, conCodigo: conCodigo, crear: crear, abrir: abrir};
+  return {LARGO_ADMIN: LARGO_ADMIN, abrirGrupo: abrirGrupo, usuario: usuario, sellar: sellar, abrirAdmin: abrirAdmin, guardarCodigo: guardarCodigo, leerCodigo: leerCodigo, codigo: codigo, limpiar: limpiar, valido: valido, bonito: bonito, cuentas: cuentas, cuenta: cuenta, conCodigo: conCodigo, crear: crear, abrir: abrir};
 })();
 if (typeof module !== 'undefined') { var Nucleo = require('./nucleo.js'); module.exports = Publicar; }

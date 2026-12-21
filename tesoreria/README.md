@@ -7,6 +7,10 @@ Mientras `apiUrl` esté vacío en `config.js`, la página lee `datos/publico.jso
 - **Cuentas:** solo totales de la compañía, sin nombres.
 - **Deudas:** la cuenta de cada persona, cifrada (AES-256-GCM, con la llave derivada de su código personal de 60 bits mediante PBKDF2). El archivo no dice de quién es cada una y todas miden lo mismo.
 
+### Enlace para todos
+
+En **Personas → Enlace y códigos** se crea un solo enlace para la compañía (`#grupo=…`). Quien lo abre elige su nombre y ve su deuda, sin código. La llave (80 bits) va en el enlace, después de `#`, y no se envía al servidor ni está en el repositorio: `publico.json` solo trae las cuentas cifradas con ella. Quien tenga el enlace puede ver la deuda de cualquiera; al cambiarlo, el anterior deja de abrir los datos nuevos, pero sigue abriendo las versiones viejas del historial.
+
 ### Administradores
 
 Entran en `#administrar` con su usuario. La primera vez en cada equipo usan su código de activación y crean su propia clave; después basta el usuario y la clave.

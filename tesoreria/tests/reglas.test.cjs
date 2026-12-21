@@ -227,3 +227,10 @@ test('publicar en GitHub: un solo cambio, y se detiene si otra persona publicó 
     estado = 401; await assert.rejects(R.publicar(o, f, v, 'm'), x => x.clase === 'permiso');
   } finally { globalThis.fetch = original; }
 });
+test('enlace para todos: abre las cuentas activas solo con su llave y no deja nombres a la vista', async () => {
+  const b = montar().datos, k = P.codigo(P.LARGO_ADMIN), e = {...b, EnlaceGrupo: k, Voluntarios: b.Voluntarios.map((v, i) => ({...v, activo: i === 1 ? 'No' : 'Sí'}))}, r = await P.crear(e, HOY, 1000), l = await P.abrirGrupo(r.grupo, k);
+  assert.deepEqual(l.map(x => x.nombre), e.Voluntarios.filter(v => v.activo === 'Sí').map(v => v.nombre).sort((x, y) => x.localeCompare(y))); const ana = l.find(x => x.nombre === 'Ana Pérez'); assert.equal(ana.total, N.deudasDe(e.Voluntarios[0], e, HOY).total);
+  assert.equal(await P.abrirGrupo(r.grupo, P.codigo(P.LARGO_ADMIN)), null); assert.equal(await P.abrirGrupo(undefined, k), null); assert.doesNotMatch(JSON.stringify(r), /Ana|Pérez/); assert.ok(!JSON.stringify(r).includes(k));
+  assert.equal((await P.crear(b, HOY, 1000)).grupo, undefined, 'sin enlace no se publica nada');
+  e.Config = e.Config.concat({clave: 'pagina', valor: 'https://ejemplo.cl/t/'}); assert.ok(N.recordatorio(e.Voluntarios[0], e, HOY).includes('https://ejemplo.cl/t/#grupo=' + k));
+});

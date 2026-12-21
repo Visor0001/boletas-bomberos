@@ -36,7 +36,7 @@
     ojo: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', mas: 'M12 5v14M5 12h14', lista: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01', reloj: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3.5 2', alerta: 'M12 4l9 16H3zM12 10v4M12 17h.01', graf: 'M4 20V10M10 20V4M16 20v-7M21 20H3', persona: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0', masp: 'M10 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a8 8 0 0 1 14-5M19 15v6M16 18h6', cal: 'M4 6h16v15H4zM4 10h16M8 3v5M16 3v5', tel: 'M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A15 15 0 0 1 3 6a2 2 0 0 1 2-2', salir: 'M10 4H5v16h5M14 8l4 4-4 4M18 12H9', casa: 'M4 20V9l8-5 8 5v11M9 20v-6h6v6', etiq: 'M4 4h8l8 8-8 8-8-8zM8 8h.01', bol: 'M4 7h16v4a2 2 0 0 0 0 4v3H4v-3a2 2 0 0 0 0-4zM14 7v11', x: 'M6 6l12 12M18 6L6 18', ok: 'M5 13l4 4L19 7', cruz: 'M12 3v18M3 12h18'};
   const ico = n => `<svg viewBox="0 0 24 24" class="ic" aria-hidden="true"><path d="${IC[n]}"/></svg>`;
   const MENU = [['Inicio', 'inicio', {t: 'inicio'}], ['Movimientos', 'mov', [['Por aprobar', 'reloj', {t: 'pendientes'}], ['Nuevo ingreso', 'mas', {a: 'registrar', v: 'Ingreso'}], ['Nuevo egreso', 'mas', {a: 'registrar', v: 'Egreso'}], ['Traspaso entre cajas', 'mov', {a: 'registrar', v: 'Traspaso'}], ['Todos los movimientos', 'lista', {t: 'movimientos'}]]],
-    ['Deudas', 'deuda', [['Cuotas sociales', 'cal', {t: 'cuotas'}], ['Bonos, cenas y otros', 'bol', {t: 'cobros'}], ['Por cobrar al Cuerpo', 'casa', {t: 'cuerpo'}], ['Asignar cobro', 'mas', {a: 'cobro-nuevo'}]]], ['Personas', 'gente', [['Registrar persona', 'masp', {t: 'persona'}], ['Todas las personas', 'lista', {t: 'personas'}], ['Códigos y página pública', 'ojo', {t: 'codigos'}], ['Pegar una lista', 'gente', {a: 'pegar'}]]],
+    ['Deudas', 'deuda', [['Cuotas sociales', 'cal', {t: 'cuotas'}], ['Bonos, cenas y otros', 'bol', {t: 'cobros'}], ['Por cobrar al Cuerpo', 'casa', {t: 'cuerpo'}], ['Asignar cobro', 'mas', {a: 'cobro-nuevo'}]]], ['Personas', 'gente', [['Registrar persona', 'masp', {t: 'persona'}], ['Todas las personas', 'lista', {t: 'personas'}], ['Enlace y códigos', 'ojo', {t: 'codigos'}], ['Pegar una lista', 'gente', {a: 'pegar'}]]],
     ['Subir archivos', 'subir', {t: 'subir'}], ['Rendición', 'rend', {t: 'rendicion'}], ['Ajustes', 'ajuste', [['Datos de la compañía', 'casa', {t: 'ajustes'}], ['Actividades', 'cal', {t: 'actividades'}], ['Conceptos', 'etiq', {t: 'conceptos'}], ['Historial de cambios', 'reloj', {t: 'historial'}]]]];
   const datos = o => o.t ? `data-a="tab" data-v="${o.t}"` : o.h ? `data-a="ir" data-v="${o.h}"` : `data-a="${o.a}" data-v="${o.v || ''}"`;
   function pintarMenu() {
@@ -83,7 +83,9 @@
 
   // ---------- Mi cuenta ----------
   const normal = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  const botonesNombre = q => S.lista.filter(v => normal(v.nombre).includes(normal(q))).map(v => `<button type="button" data-a="soy" data-v="${e(v.id)}">${e(v.nombre)}</button>`).join('') || '<p>No hay nadie con ese nombre. Avísale al tesorero para que te agregue.</p>';
+  // Cada palabra por separado: «Juan Soto» encuentra a «Juan Andrés Soto Díaz».
+  const coincide = (nombre, q) => normal(q).split(/\s+/).every(w => normal(nombre).includes(w));
+  const botonesNombre = q => S.lista.filter(v => coincide(v.nombre, q)).map(v => `<button type="button" data-a="soy" data-v="${e(v.id)}">${e(v.nombre)}</button>`).join('') || '<p>No hay nadie con ese nombre. Avísale al tesorero para que te agregue.</p>';
   function verCuenta() {
     const c = S.cuenta;
     if (!c) return `<section class="banda"><div class="in pila" style="gap:20px"><div><h1>Elige tu nombre</h1><p style="margin-top:8px">Verás tus deudas y podrás informar un pago o rendir una compra.</p></div>${campo('Buscar', '<input type="search" id="q-nombre" autocomplete="off" placeholder="Escribe tu nombre o apellido">', 'busca')}<div class="nombres" id="nombres">${botonesNombre('')}</div></div></section>`;
@@ -101,12 +103,14 @@
       <div class="pila"><h2>Envíos y comprobantes</h2>${c.movimientos.slice(0, S.todos ? 60 : 5).map(tarjetaMia).join('') || '<p>Todavía no hay envíos.</p>'}${c.movimientos.length > 5 && !S.todos ? `<div><button type="button" class="btn" data-a="todos">Ver los ${c.movimientos.length}</button></div>` : ''}</div></div></section>`;
   }
   // ---------- Mi deuda, en la página pública: se abre con el código personal ----------
+  const botonesGrupo = q => S.grupo.map((x, i) => [x.nombre, i]).filter(x => coincide(x[0], q)).map(x => `<button type="button" data-a="soy-grupo" data-v="${x[1]}">${e(x[0])}</button>`).join('') || '<p>No hay nadie con ese nombre. Avísale al tesorero para que te agregue.</p>';
   function verDeuda() {
     const c = S.deuda;
-    if (!c) return `<section class="banda"><form class="in pila angosto" data-f="codigo" data-listo="Buscando…"><div><h1>Ver mi deuda</h1><p style="margin-top:8px">Escribe el código personal que te envió Tesorería. Solo abre tu cuenta.</p></div>${campo('Código personal', '<input name="codigo" id="m-codigo" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="20" placeholder="XXXX-XXXX-XXXX" required>')}<label class="fila"><input type="checkbox" name="recordar"> Recordarlo en este teléfono</label><div class="error" hidden></div><div><button class="btn p">Ver mi deuda</button></div><p><small>¿No tienes código o no funciona? Pídeselo al tesorero.</small></p></form></section>`;
+    if (!c && S.grupo) return `<section class="banda"><div class="in pila" style="gap:20px"><div><h1>Elige tu nombre</h1><p style="margin-top:8px">Verás tus cuotas, bonos y cenas pendientes.</p></div>${campo('Buscar', '<input type="search" id="q-grupo" autocomplete="off" placeholder="Escribe tu nombre o apellido">', 'busca')}<div class="nombres" id="nombres">${botonesGrupo('')}</div></div></section>`;
+    if (!c) return `<section class="banda"><form class="in pila angosto" data-f="codigo" data-listo="Buscando…"><div><h1>Ver mi deuda</h1>${S.enlaceMalo ? '<p class="aviso-c"><b>Ese enlace ya no sirve.</b> Pídele a Tesorería el enlace nuevo.</p>' : ''}<p style="margin-top:8px">${PUB.grupo ? 'Abre el enlace que Tesorería envió al grupo de la compañía y elige tu nombre. Si tienes un código personal, también puedes escribirlo aquí.' : 'Escribe el código personal que te envió Tesorería. Solo abre tu cuenta.'}</p></div>${campo('Código personal', '<input name="codigo" id="m-codigo" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="20" placeholder="XXXX-XXXX-XXXX" required>')}<label class="fila"><input type="checkbox" name="recordar"> Recordarlo en este teléfono</label><div class="error" hidden></div><div><button class="btn p">Ver mi deuda</button></div><p><small>¿No tienes código o no funciona? Pídeselo al tesorero.</small></p></form></section>`;
     const q = c.cuotas, n = q.atrasados.length, d = c.cobros.filter(x => x.saldo), al = q.alerta ? ['ma', `Tienes ${N.plural(n, 'cuota atrasada', 'cuotas atrasadas')} y llegaste al límite de ${N.plural(c.limite, 'mes', 'meses')} del reglamento. Regulariza tu pago o habla con Tesorería.`] : c.total ? ['es', n ? 'Ponte al día antes de llegar al límite de cuotas del reglamento.' : 'Tus cuotas están al día; queda pendiente lo que aparece abajo.'] : q.sinDatos ? ['es', 'Todavía no hay datos de tus cuotas. Pídele a Tesorería que complete tu ficha.'] : ['', 'No tienes nada pendiente.'];
     const fila = (t, x, m) => `<li><div><b>${e(t)}</b><p>${e(x)}</p></div><b class="mt">${N.pesos(m)}</b></li>`;
-    return `<section class="banda"><div class="in pila" style="gap:28px"><div class="fila entre"><h1>${e(c.nombre)}</h1><button type="button" class="btn" data-a="salir-deuda">Salir</button></div>
+    return `<section class="banda"><div class="in pila" style="gap:28px"><div class="fila entre"><h1>${e(c.nombre)}</h1>${S.grupo ? '<button type="button" class="btn" data-a="otro-nombre">Cambiar de nombre</button>' : '<button type="button" class="btn" data-a="salir-deuda">Salir</button>'}</div>
       <div class="estado ${al[0]}"><h2>${c.total ? 'Debes ' + N.pesos(c.total) : q.sinDatos ? 'Sin deudas registradas' : 'Estás al día'}</h2><p>${al[1]}</p></div>
       ${c.total ? `<div><h2>Lo que debes</h2><ul class="debe">${n ? fila(N.plural(n, 'cuota atrasada', 'cuotas atrasadas'), N.rangoTexto(q.atrasados), q.deuda) : ''}${d.map(x => fila(x.nombre, [x.detalle, x.pagado && 'abonaste ' + N.pesos(x.pagado) + ' de ' + N.pesos(x.monto)].filter(Boolean).join(' · '), x.saldo)).join('')}</ul></div>` : ''}
       ${q.hasta ? `<p>Último mes de cuota pagado: <b>${N.nombreMes(q.hasta)}</b>.</p>` : ''}
@@ -205,7 +209,7 @@
     if (!ADM.permiso) return acciones.tab('accesos');
     const E = demo.datos(), hoy = S.admin.hoy, antes = JSON.stringify(E), [pub, priv] = await Promise.all([Publicar.crear(E, hoy), Publicar.sellar(E, ADM.permiso)]), texto = JSON.stringify(priv);
     ADM.sha = await Repositorio.publicar({...REPO, token: ADM.permiso}, {[CARPETA + 'publico.json']: JSON.stringify(pub), [CARPETA + 'privado.json']: texto}, {ruta: CARPETA + 'privado.json', sha: ADM.sha}, 'Actualiza los datos de tesorería');
-    PUB = pub; ADM.cambios = JSON.stringify(demo.datos()) !== antes; await pintar();
+    PUB = pub; S.grupo = S.deuda = null; ADM.cambios = JSON.stringify(demo.datos()) !== antes; await pintar();
   }
   function verAdmin() {
     if (PUB && !ADM) return verEntrar();
@@ -300,11 +304,15 @@
         <form class="pila" data-f="admin"><h3>Agregar administrador</h3><div class="formu">${campo('Usuario', '<input name="usuario" id="n-usuario" autocomplete="off" placeholder="Nombre_Apellido" maxlength="40" required>')}${campo('Nombre', '<input name="nombre" id="n-nombre" autocomplete="off" maxlength="60" required>')}</div><div class="error" hidden></div><div><button class="btn">Agregar</button></div></form></section>`;
   }
   const mostrarAcceso = a => dialogo('Acceso de ' + a.nombre, `<p>Envíale esto solo a ${e(a.nombre)}. El código empieza a servir cuando publiques los cambios.</p><pre class="msg" id="msg">${e(`Hola, ${a.nombre.split(' ')[0]}. Ya puedes administrar la tesorería.\n\n1. Entra a ${PAGINA}#administrar\n2. Usuario: ${a.usuario}\n3. Código de activación: ${Publicar.bonito(a.codigo)}\n4. Crea tu propia clave.\n\nEl código abre todos los datos de la compañía: guárdalo y no lo reenvíes. Lo necesitarás si cambias de equipo.`)}</pre><div class="fila"><button type="button" class="btn p" data-a="copiar">Copiar mensaje</button></div>`);
+  function mostrarEnlace() {
+    const E = est(), cfg = N.config(E);
+    dialogo('Enlace para todos', `<p>Envía este mensaje al grupo de la compañía. En unos minutos el enlace empieza a funcionar.</p><pre class="msg" id="msg">${e(`Hola a todos. Ya pueden ver sus cuotas, bonos y cenas pendientes de la compañía en este enlace:\n\n${N.enlaceGrupo(E)}\n\nLo abren, eligen su nombre y listo. Es solo para la compañía: por favor no lo reenvíen fuera del grupo.\n\nSi algo no calza, avísenme para revisarlo.\n\n${cfg.tesorero} · ${cfg.compania}`)}</pre><div class="fila"><button type="button" class="btn p" data-a="copiar">Copiar mensaje</button></div>`);
+  }
   function admCodigos() {
     const E = est(), l = N.activos(E).slice().sort((a, b) => a.nombre.localeCompare(b.nombre)), sin = l.filter(v => !v.codigo).length, pag = N.config(E).pagina;
     if (API) return titulo('Códigos y página pública', 'Con Google conectado la página se actualiza sola y no hacen falta códigos.');
-    return titulo('Códigos y página pública', 'Cada persona ve solo su deuda, con su código personal.', sin ? `<button type="button" class="btn p" data-a="crear-codigos">Crear ${N.plural(sin, 'código que falta', 'códigos que faltan')}</button>` : '') +
-      `${ADM ? '<p class="aviso-c">Un código nuevo o cambiado empieza a servir cuando publicas los cambios.</p>' : ''}
+    return titulo('Enlace y códigos', 'Así ven su deuda los voluntarios.', sin ? `<button type="button" class="btn p" data-a="crear-codigos">Crear ${N.plural(sin, 'código que falta', 'códigos que faltan')}</button>` : '') +
+      `${ADM ? `<section class="tj pila"><header><h2>${ico('gente')}Enlace para todos</h2>${demo.enlaceGrupo() ? '<span class="eti ok">Activo</span>' : ''}</header><p>Un solo enlace para el grupo de la compañía. Lo abren, eligen su nombre y ven su deuda, sin escribir códigos.</p><p><b>Quien tenga el enlace puede ver la deuda de cualquiera.</b> Sin el enlace, la página muestra solo los totales.</p><div class="fila">${!ADM.permiso ? '<button type="button" class="btn p" data-a="tab" data-v="accesos">Conectar GitHub primero</button>' : demo.enlaceGrupo() ? '<button type="button" class="btn p" data-a="grupo-ver">Ver el mensaje para el grupo</button><button type="button" class="btn" data-a="grupo-cambiar">Cambiar el enlace</button>' : '<button type="button" class="btn p" data-a="grupo-crear">Crear enlace y publicar</button>'}</div></section><h2>Códigos personales</h2><p>Son opcionales. Sirven para que alguien vea solo lo suyo, sin el enlace del grupo.</p>` : ''}${ADM ? '<p class="aviso-c">Un código nuevo o cambiado empieza a servir cuando publicas los cambios.</p>' : ''}
       <section class="tj"><table class="stack"><thead><tr><th>Persona</th><th>Código</th><th></th></tr></thead><tbody>${l.map(v => `<tr><td data-l="Persona"><b>${e(v.nombre)}</b></td><td data-l="Código"><code>${v.codigo ? e(Publicar.bonito(v.codigo)) : 'Sin código'}</code></td><td data-l="Acciones"><div class="fila">${v.codigo && pag ? `<button type="button" class="btn ch" data-a="mensaje-codigo" data-v="${e(v.id)}">Mensaje</button>` : ''}<button type="button" class="btn ch" data-a="codigo-nuevo" data-v="${e(v.id)}">${v.codigo ? 'Cambiar' : 'Crear'}</button></div></td></tr>`).join('')}</tbody></table></section>`;
   }
   function admPersona() {
@@ -471,15 +479,23 @@
   }
 
   // ---------- Navegación y eventos ----------
+  /** El enlace de la compañía trae la llave después de «#grupo=». Se guarda en el equipo y se quita de la barra de direcciones. */
+  function leerEnlace() {
+    const x = /^#grupo=([\w-]+)$/.exec(location.hash); if (!x) return;
+    S.llave = Publicar.limpiar(x[1]); guardado.set('tesoreria-grupo', S.llave); S.grupo = S.deuda = null; S.enlaceMalo = false; history.replaceState(null, '', location.pathname + location.search + '#mi-deuda');
+  }
   const ruta = () => PUB ? (/^#(mi-deuda|voluntarios)$/.test(location.hash) ? 'deuda' : location.hash === '#administrar' ? 'admin' : 'cuentas') : ({'#cuentas': 'cuentas', '#administrar': 'admin'}[location.hash] || 'cuenta');
   function listo() { pintarMenu(); ro.disconnect(); if ($('#graf')) { dibujar(); ro.observe($('#graf')); } }
   async function pintar() {
     const r = ruta(); document.body.classList.remove('mab');
     try {
       if (r === 'cuentas') { S.pub = await pedir('publico'); $('#compania').textContent = S.pub.compania; if (S.pub.cerrada) { pintarMenu(); vista.innerHTML = '<div class="espera"><h1>Las cuentas solo las ve Tesorería</h1></div>'; return; } }
-      if (r === 'deuda') { $('#compania').textContent = PUB.cuentas.compania; const k = guardado.get('tesoreria-codigo'); if (!S.deuda && k) { S.deuda = await Publicar.abrir(PUB.deudas, k); if (!S.deuda) guardado.set('tesoreria-codigo', ''); } }
+      if (r === 'deuda') {
+        $('#compania').textContent = PUB.cuentas.compania; const g = guardado.get('tesoreria-grupo') || S.llave, k = guardado.get('tesoreria-codigo');
+        if (g && !S.grupo) { S.grupo = await Publicar.abrirGrupo(PUB.grupo, g).catch(() => null); if (!S.grupo) { guardado.set('tesoreria-grupo', ''); S.llave = ''; S.enlaceMalo = true; } else { S.enlaceMalo = false; const yo = guardado.get('tesoreria-nombre'); if (yo) S.deuda = S.grupo.find(x => x.nombre === yo) || null; } }
+        if (!S.deuda && !S.grupo && k) { S.deuda = await Publicar.abrir(PUB.deudas, k); if (!S.deuda) guardado.set('tesoreria-codigo', ''); } }
       if (r === 'cuenta') { const v = S.voluntario || guardado.get('tesoreria-voluntario'); S.cuenta = null; if (v) try { S.cuenta = await pedir('miCuenta', {voluntario: v}); S.voluntario = v; } catch { S.voluntario = ''; guardado.set('tesoreria-voluntario', ''); } if (!S.cuenta) { const l = await pedir('voluntarios'); S.lista = l.lista; $('#compania').textContent = l.compania; } else $('#compania').textContent = S.cuenta.compania; }
-      if (r === 'admin' && S.token) { S.admin = await pedir('admin', {token: S.token}); $('#compania').textContent = N.config(S.admin.estado).compania; }
+      if (r === 'admin' && S.token) { S.admin = await pedir('admin', {token: S.token}); if (demo) S.admin.estado.EnlaceGrupo = demo.enlaceGrupo(); $('#compania').textContent = N.config(S.admin.estado).compania; }
       if (r !== ruta()) return;
       vista.innerHTML = {cuentas: verCuentas, cuenta: verCuenta, admin: verAdmin, deuda: verDeuda}[r](); listo();
     } catch (x) { if (r === 'admin' && !S.token) vista.innerHTML = verAdmin(); else vista.innerHTML = `<div class="espera pila"><p>${e(x.message)}</p><div><button type="button" class="btn" data-a="recargar">Reintentar</button></div></div>`; }
@@ -501,6 +517,15 @@
       catch (x) { if (x.clase !== 'otro') throw x; dialogo('Otra persona publicó antes', '<p>Mientras trabajabas, otro administrador publicó cambios. Para no borrar los suyos, los tuyos no se publicaron.</p><p>Carga lo último y vuelve a subir tus archivos: lo que ya esté cargado no se repite.</p><div class="fila"><button type="button" class="btn p" data-a="salir-admin">Volver a entrar</button><button type="button" class="btn" data-a="respaldo">Descargar mi copia</button></div>'); }
       finally { if (b.isConnected) { b.disabled = false; b.textContent = 'Publicar cambios'; } }
     },
+    'soy-grupo': v => { S.deuda = S.grupo[v]; guardado.set('tesoreria-nombre', S.deuda.nombre); vista.innerHTML = verDeuda(); scrollTo(0, 0); },
+    'otro-nombre': () => { S.deuda = null; guardado.set('tesoreria-nombre', ''); vista.innerHTML = verDeuda(); scrollTo(0, 0); },
+    'grupo-crear': async (v, b) => {
+      const antes = demo.enlaceGrupo(); b.disabled = true; b.textContent = 'Publicando…'; demo.enlaceGrupo(Publicar.codigo(Publicar.LARGO_ADMIN));
+      try { await publicarCambios(); } catch (x) { demo.enlaceGrupo(antes); await pintar(); throw x; }
+      if (dlg.open) dlg.close(); await pintar(); mostrarEnlace();
+    },
+    'grupo-ver': () => mostrarEnlace(),
+    'grupo-cambiar': () => dialogo('Cambiar el enlace', '<p>El enlace actual dejará de funcionar y tendrás que enviar el nuevo al grupo. Hazlo si llegó a alguien de fuera.</p><div><button type="button" class="btn p" data-a="grupo-crear">Crear uno nuevo y publicar</button></div>'),
     primera: v => { S.primera = Boolean(v); vista.innerHTML = verAdmin(); },
     'admin-codigo': v => { const l = demo.administradores(), a = l.find(x => x.id === v); a.codigo = Publicar.codigo(Publicar.LARGO_ADMIN); demo.administradores(l); return pintar().then(() => mostrarAcceso(a)); },
     'admin-quitar': v => { const a = demo.administradores().find(x => x.id === v); dialogo('Quitar a ' + a.nombre, '<p>Dejará de poder entrar cuando publiques los cambios. Como conocía el permiso de GitHub, crea uno nuevo y borra el anterior en tu cuenta.</p><div><button type="button" class="btn p" data-a="admin-quitar-si" data-v="' + e(v) + '">Quitar</button></div>'); },
@@ -533,6 +558,7 @@
   document.addEventListener('toggle', ev => { const d = ev.target; if (d.dataset?.doc && d.open && S.docs) d.querySelector('.cont').innerHTML = filasDoc(S.docs.docs[d.dataset.doc]); }, true);
   document.addEventListener('input', ev => {
     if (ev.target.id === 'q-per') { S.qPer = ev.target.value; $('#lista-per').innerHTML = listaPersonas(); }
+    if (ev.target.id === 'q-grupo') $('#nombres').innerHTML = botonesGrupo(ev.target.value);
     if (ev.target.id === 'q-nombre') $('#nombres').innerHTML = botonesNombre(ev.target.value);
     if (ev.target.id === 'q') { S.filtro.q = ev.target.value; $('#lista').innerHTML = listaMovs(); } });
   document.addEventListener('change', ev => {
@@ -601,11 +627,11 @@
     try { await formularios[f.dataset.f](Object.fromEntries(new FormData(f)), f); } catch (x) { if (caja?.isConnected) { caja.textContent = x.message; caja.hidden = false; caja.scrollIntoView({block: 'nearest'}); } else avisar(x.message); } finally { b.disabled = false; b.textContent = t; }
   });
   addEventListener('beforeunload', ev => { if (ADM?.cambios) ev.preventDefault(); });
-  addEventListener('hashchange', () => { if (SOLO && !PUB && !demo) return; pintar(); scrollTo(0, 0); });
+  addEventListener('hashchange', () => { if (SOLO && !PUB && !demo) return; if (PUB) leerEnlace(); pintar(); scrollTo(0, 0); });
   async function arrancar() {
     if (SOLO && !PUB) try {
       const x = await fetch('datos/publico.json', {cache: 'no-cache'});
-      if (x.ok) PUB = await x.json(); else if (x.status === 404) demo = Demo.crear(); else throw new Error();
+      if (x.ok) { PUB = await x.json(); leerEnlace(); } else if (x.status === 404) demo = Demo.crear(); else throw new Error();
     } catch { vista.innerHTML = '<div class="espera pila"><p>No se pudieron cargar los datos. Revisa tu conexión.</p><div><button type="button" class="btn" data-a="arrancar">Reintentar</button></div></div>'; return; }
     pintar();
   }

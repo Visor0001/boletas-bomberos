@@ -24,7 +24,7 @@ var Repositorio = (function () {
   async function publicar(o, archivos, vigila, mensaje, otra) {
     var punta = (await pedir(o, 'GET', '/git/ref/heads/' + o.rama)).object.sha, base = (await pedir(o, 'GET', '/git/commits/' + punta)).tree.sha;
     var carpeta = vigila.ruta.replace(/\/[^/]*$/, ''), hay = (await pedir(o, 'GET', '/contents/' + carpeta + '?ref=' + punta)).filter(function (x) { return x.path === vigila.ruta; })[0];
-    if (hay && hay.sha !== vigila.sha) throw falla('Otra persona publicó cambios mientras trabajabas.', 'otro');
+    if (hay && hay.sha !== vigila.sha) throw falla('Otra persona publicó cambios mientras trabajabas. Sal y vuelve a entrar para traerlos.', 'otro');
     var hojas = [];
     for (var ruta of Object.keys(archivos)) hojas.push({path: ruta, mode: '100644', type: 'blob', sha: (await pedir(o, 'POST', '/git/blobs', {content: archivos[ruta], encoding: 'utf-8'})).sha});
     var arbol = await pedir(o, 'POST', '/git/trees', {base_tree: base, tree: hojas}), cambio = await pedir(o, 'POST', '/git/commits', {message: mensaje, tree: arbol.sha, parents: [punta]});

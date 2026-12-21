@@ -229,15 +229,20 @@ var Nucleo = (function () {
    * También entrega a quienes pagaron según las cajas, pero no figuran en la lista.
    */
   function conciliar(actividad, estado) {
-    var l = (estado.Cobros || []).filter(function (c) { return c.actividad === actividad && c.estado !== 'Anulado'; }), en = {}, r = {lista: 0, cajas: 0, fuera: {}};
-    l.forEach(function (c) { en[c.voluntario] = c; r.lista += Number(c.abonado) || 0; });
+    var l = (estado.Cobros || []).filter(function (c) { return c.actividad === actividad && c.estado !== 'Anulado'; }), en = {}, r = {lista: 0, cajas: 0, fuera: {}, sin: [], sinNombre: 0, sumaFuera: 0};
+    l.forEach(function (c) { var x = en[c.voluntario] = en[c.voluntario] || {voluntario: c.voluntario, dijo: 0, entro: 0, detalle: c.detalle}; x.dijo += Number(c.abonado) || 0; r.lista += Number(c.abonado) || 0; });
     aprobados(estado).forEach(function (m) {
       if (m.tipo !== 'Ingreso' || m.actividad !== actividad || ['bonos', 'cenas', 'poleron'].indexOf(m.concepto) < 0) return;
       r.cajas += m.monto;
-      if (m.voluntario && !en[m.voluntario]) r.fuera[m.voluntario] = (r.fuera[m.voluntario] || 0) + m.monto; else if (m.cobro) r.lista += m.monto;
+      if (m.cobro) r.lista += m.monto;
+      else if (en[m.voluntario]) en[m.voluntario].entro += m.monto;
+      else if (m.voluntario) { r.fuera[m.voluntario] = (r.fuera[m.voluntario] || 0) + m.monto; r.sumaFuera += m.monto; }
+      // Los bonos suelen depositarse juntos y sin nombre: ese dinero puede cubrir a cualquiera de la lista.
+      else if (m.concepto === 'bonos') r.sinNombre += m.monto;
     });
-    r.sumaFuera = Object.keys(r.fuera).reduce(function (a, k) { return a + r.fuera[k]; }, 0);
-    r.falta = r.lista + r.sumaFuera - r.cajas;
+    Object.keys(en).forEach(function (k) { var x = en[k]; if (x.dijo > x.entro) r.sin.push({voluntario: k, monto: x.dijo - x.entro, detalle: x.detalle}); });
+    r.sumaSin = r.sin.reduce(function (a, x) { return a + x.monto; }, 0);
+    r.falta = Math.max(0, r.sumaSin - r.sinNombre);
     return r;
   }
   /** Mismo ingreso de la misma persona anotado dos veces en 45 días, con el mismo concepto y monto. */
@@ -277,15 +282,17 @@ var Nucleo = (function () {
     return lista;
   }
   function porCobrarCuerpo(estado) { return (estado.Cuerpo || []).reduce(function (a, x) { return a + (x.estado === 'Por cobrar' ? Number(x.monto) : 0); }, 0); }
-  /** Lo que muestran las cajas después del último gasto de la lista del Cuerpo: gastos nuevos y devoluciones. */
+  /** Lo que muestran las cajas después del último gasto de la lista del Cuerpo, sin contar lo ya marcado como recibido. */
   function cuerpoDesde(estado) {
-    var l = (estado.Cuerpo || []).map(function (x) { return x.fecha; }).sort(), r = {fecha: l[l.length - 1] || '', gastos: 0, devuelto: 0};
+    var l = (estado.Cuerpo || []).map(function (x) { return x.fecha; }).sort(), r = {fecha: l[l.length - 1] || '', gastos: 0, devuelto: 0}, t = [];
     if (r.fecha) aprobados(estado).forEach(function (m) {
       if (m.fecha <= r.fecha) return;
       if (m.tipo === 'Egreso' && m.concepto === 'prestamos-cby') r.gastos += m.monto;
       if (m.tipo === 'Ingreso' && m.concepto === 'devolucion-cby') r.devuelto += m.monto;
     });
-    r.texto = r.gastos || r.devuelto ? 'La lista llega hasta el ' + fechaTexto(r.fecha) + '. Después, en las cajas hay ' + pesos(r.gastos) + ' en gastos nuevos y ' + pesos(r.devuelto) + ' devueltos: conviene actualizarla.' : '';
+    r.devuelto = Math.max(0, r.devuelto - (estado.Cuerpo || []).reduce(function (a, x) { return a + (x.estado === 'Recibido' ? Number(x.monto) : 0); }, 0));
+    if (r.gastos) t.push(pesos(r.gastos) + ' en gastos nuevos que no están en la lista'); if (r.devuelto) t.push(pesos(r.devuelto) + ' recibidos del Cuerpo sin asignar a un gasto');
+    r.texto = t.length ? 'La lista llega hasta el ' + fechaTexto(r.fecha) + '. Después, en las cajas hay ' + t.join(' y ') + '.' : '';
     return r;
   }
   function alertas(estado, hoy) {
@@ -323,7 +330,7 @@ var Nucleo = (function () {
       detalle: 'Total: ' + pesos(otras.reduce(function (a, x) { return a + x.o; }, 0)) + (otras.length > 8 ? '.' : '. ' + otras.map(function (x) { return x.v.nombre; }).join(', ') + '.')});
     dobles(estado).forEach(function (x) { lista.push({nivel: 'media', clase: 'respaldo', ref: x.b.id, titulo: 'Posible ingreso anotado dos veces: ' + pesos(x.b.monto), detalle: x.b.persona + ', ' + nombreDe(estado.Conceptos, x.b.concepto).toLowerCase() + ', el ' + fechaTexto(x.a.fecha) + ' y el ' + fechaTexto(x.b.fecha) + '.'}); });
     (estado.Actividades || []).forEach(function (a) {
-      var c = conciliar(a.id, estado); if (c.lista && c.cajas && c.falta > 0) lista.push({nivel: 'media', clase: 'cobros', ref: a.id, titulo: a.nombre + ': la lista supera a las cajas en ' + pesos(c.falta), detalle: 'La lista suma ' + pesos(c.lista + c.sumaFuera) + ' pagados y en los movimientos hay ' + pesos(c.cajas) + '.'});
+      var c = conciliar(a.id, estado); if (c.lista && c.cajas && c.falta > 0) lista.push({nivel: 'media', clase: 'cobros', ref: a.id, titulo: a.nombre + ': ' + pesos(c.falta) + ' pagados en la lista no están en las cajas', detalle: 'Revisa en Bonos, cenas y otros de quiénes son.'});
     });
     var cby = porCobrarCuerpo(estado);
     if (cby) lista.push({nivel: 'media', clase: 'cuerpo', ref: '', titulo: 'El Cuerpo debe ' + pesos(cby), detalle: cuerpoDesde(estado).texto || 'Gastos de guardias y otros que figuran por cobrar.'});

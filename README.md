@@ -4,6 +4,8 @@ Formulario para recibir boletas de compras de una compañía de Bomberos. El sit
 
 **Formulario publicado:** [Enviar una boleta a Tesorería](https://visor0001.github.io/boletas-bomberos/).
 
+**Nuevo sistema de tesorería (demostración con datos ficticios):** [abrir](https://visor0001.github.io/boletas-bomberos/tesoreria/) · [guía](tesoreria/README.md). Este formulario sigue activo hasta que el nuevo se conecte con Google.
+
 ## Qué recibe
 
 - Nombre completo.

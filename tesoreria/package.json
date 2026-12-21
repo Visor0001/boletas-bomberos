@@ -1,0 +1,10 @@
+{
+  "name": "tesoreria-bomberos",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Tesorería de una compañía de Bomberos: cuotas, actividades, boletas, comprobantes y rendiciones.",
+  "scripts": {
+    "construir": "node scripts/construir.cjs",
+    "test": "node scripts/construir.cjs && node --test tests/*.test.cjs"
+  }
+}

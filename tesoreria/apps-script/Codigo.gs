@@ -392,6 +392,32 @@ var Nucleo = (function () {
     }), otras = l.reduce(function (a, x) { return a + x.saldo; }, 0);
     return {cuotas: c, cobros: l, otras: otras, total: c.deuda + otras, enProceso: c.enProceso > 0 || l.some(function (x) { return x.proceso > 0; })};
   }
+  /**
+   * Compara una lista de pagos (bonos, cena, polerón) con lo que entró en los movimientos de esa actividad.
+   * También entrega a quienes pagaron según las cajas, pero no figuran en la lista.
+   */
+  function conciliar(actividad, estado) {
+    var l = (estado.Cobros || []).filter(function (c) { return c.actividad === actividad && c.estado !== 'Anulado'; }), en = {}, r = {lista: 0, cajas: 0, fuera: {}};
+    l.forEach(function (c) { en[c.voluntario] = c; r.lista += Number(c.abonado) || 0; });
+    aprobados(estado).forEach(function (m) {
+      if (m.tipo !== 'Ingreso' || m.actividad !== actividad || ['bonos', 'cenas', 'poleron'].indexOf(m.concepto) < 0) return;
+      r.cajas += m.monto;
+      if (m.voluntario && !en[m.voluntario]) r.fuera[m.voluntario] = (r.fuera[m.voluntario] || 0) + m.monto; else if (m.cobro) r.lista += m.monto;
+    });
+    r.sumaFuera = Object.keys(r.fuera).reduce(function (a, k) { return a + r.fuera[k]; }, 0);
+    r.falta = r.lista + r.sumaFuera - r.cajas;
+    return r;
+  }
+  /** Mismo ingreso de la misma persona anotado dos veces en 45 días, con el mismo concepto y monto. */
+  function dobles(estado) {
+    var v = {}, l = [];
+    aprobados(estado).slice().sort(function (a, b) { return a.fecha < b.fecha ? -1 : 1; }).forEach(function (m) {
+      if (m.tipo !== 'Ingreso' || !m.voluntario || ['poleron', 'cenas', 'cuotas'].indexOf(m.concepto) < 0) return;
+      var k = [m.voluntario, m.concepto, m.actividad, m.monto].join('|'), a = v[k];
+      if (a && diasEntre(a.fecha, m.fecha) <= 45 && (m.concepto !== 'cuotas' || !a.meses || !m.meses || a.meses === m.meses)) l.push({a: a, b: m}); v[k] = m;
+    });
+    return l;
+  }
   function activos(estado) { return estado.Voluntarios.filter(function (v) { return esSi(v.activo); }); }
 
   /** Meses con movimientos y meses que faltan entre el primero cargado y el mes pasado. */
@@ -419,6 +445,17 @@ var Nucleo = (function () {
     return lista;
   }
   function porCobrarCuerpo(estado) { return (estado.Cuerpo || []).reduce(function (a, x) { return a + (x.estado === 'Por cobrar' ? Number(x.monto) : 0); }, 0); }
+  /** Lo que muestran las cajas después del último gasto de la lista del Cuerpo: gastos nuevos y devoluciones. */
+  function cuerpoDesde(estado) {
+    var l = (estado.Cuerpo || []).map(function (x) { return x.fecha; }).sort(), r = {fecha: l[l.length - 1] || '', gastos: 0, devuelto: 0};
+    if (r.fecha) aprobados(estado).forEach(function (m) {
+      if (m.fecha <= r.fecha) return;
+      if (m.tipo === 'Egreso' && m.concepto === 'prestamos-cby') r.gastos += m.monto;
+      if (m.tipo === 'Ingreso' && m.concepto === 'devolucion-cby') r.devuelto += m.monto;
+    });
+    r.texto = r.gastos || r.devuelto ? 'La lista llega hasta el ' + fechaTexto(r.fecha) + '. Después, en las cajas hay ' + pesos(r.gastos) + ' en gastos nuevos y ' + pesos(r.devuelto) + ' devueltos: conviene actualizarla.' : '';
+    return r;
+  }
   function alertas(estado, hoy) {
     var cfg = config(estado), lista = [], leves = [], otras = [], sinFoto = [], graves = [], falta = meses(estado, hoy).faltan;
     if (falta.length) lista.push({nivel: 'grave', clase: 'faltan', ref: '', titulo: falta.length === 1 ? 'Falta cargar 1 mes' : 'Faltan ' + falta.length + ' meses por cargar', detalle: rangoTexto(falta) + '. El saldo no incluye esos movimientos.'});
@@ -452,8 +489,12 @@ var Nucleo = (function () {
     else sinFoto.forEach(function (m) { lista.push({nivel: 'media', clase: 'respaldo', ref: m.id, titulo: 'Egreso sin foto de respaldo: ' + m.folio, detalle: nombreDe(estado.Conceptos, m.concepto) + ' por ' + pesos(m.monto) + ' del ' + fechaTexto(m.fecha) + '.'}); });
     if (otras.length) lista.push({nivel: 'leve', clase: 'cobros', ref: '', titulo: plural(otras.length, 'voluntario debe', 'voluntarios deben') + ' bonos, cenas u otros cobros',
       detalle: 'Total: ' + pesos(otras.reduce(function (a, x) { return a + x.o; }, 0)) + (otras.length > 8 ? '.' : '. ' + otras.map(function (x) { return x.v.nombre; }).join(', ') + '.')});
+    dobles(estado).forEach(function (x) { lista.push({nivel: 'media', clase: 'respaldo', ref: x.b.id, titulo: 'Posible ingreso anotado dos veces: ' + pesos(x.b.monto), detalle: x.b.persona + ', ' + nombreDe(estado.Conceptos, x.b.concepto).toLowerCase() + ', el ' + fechaTexto(x.a.fecha) + ' y el ' + fechaTexto(x.b.fecha) + '.'}); });
+    (estado.Actividades || []).forEach(function (a) {
+      var c = conciliar(a.id, estado); if (c.lista && c.cajas && c.falta > 0) lista.push({nivel: 'media', clase: 'cobros', ref: a.id, titulo: a.nombre + ': la lista supera a las cajas en ' + pesos(c.falta), detalle: 'La lista suma ' + pesos(c.lista + c.sumaFuera) + ' pagados y en los movimientos hay ' + pesos(c.cajas) + '.'});
+    });
     var cby = porCobrarCuerpo(estado);
-    if (cby) lista.push({nivel: 'media', clase: 'cuerpo', ref: '', titulo: 'El Cuerpo debe ' + pesos(cby), detalle: 'Gastos de guardias y otros que figuran por cobrar.'});
+    if (cby) lista.push({nivel: 'media', clase: 'cuerpo', ref: '', titulo: 'El Cuerpo debe ' + pesos(cby), detalle: cuerpoDesde(estado).texto || 'Gastos de guardias y otros que figuran por cobrar.'});
     if (leves.length) lista.push({nivel: 'leve', clase: 'cuotas', ref: '', titulo: plural(leves.length, 'voluntario tiene', 'voluntarios tienen') + ' cuotas atrasadas bajo el límite',
       detalle: leves.length > 8 ? 'Revisa la lista en Cuotas sociales.' : leves.map(function (x) { return x.v.nombre + ' (' + x.c.atrasados.length + ')'; }).join(', ') + '.'});
     var orden = {grave: 0, media: 1, leve: 2};
@@ -640,9 +681,9 @@ var Nucleo = (function () {
     return {archivo: 'Rendicion_' + periodo + '.xlsx', nombre: nombre, hojas: hojas};
   }
 
-  return {TABLAS: TABLAS, CAJAS: CAJAS, MESES: MESES, CUOTAS: CUOTAS, CONFIG_INICIAL: CONFIG_INICIAL, CONCEPTOS_INICIALES: CONCEPTOS_INICIALES, CARGOS: CARGOS, meses: meses, rangoTexto: rangoTexto, porCobrarCuerpo: porCobrarCuerpo, aprobados: aprobados,
+  return {TABLAS: TABLAS, CAJAS: CAJAS, MESES: MESES, CUOTAS: CUOTAS, CONFIG_INICIAL: CONFIG_INICIAL, CONCEPTOS_INICIALES: CONCEPTOS_INICIALES, CARGOS: CARGOS, meses: meses, rangoTexto: rangoTexto, porCobrarCuerpo: porCobrarCuerpo, cuerpoDesde: cuerpoDesde, aprobados: aprobados,
     sumarMes: sumarMes, rangoMeses: rangoMeses, nombreMes: nombreMes, fechaTexto: fechaTexto, fechaValida: fechaValida, diasEntre: diasEntre, pesos: pesos, plural: plural,
-    enPalabras: enPalabras, config: config, esSi: esSi, nombreDe: nombreDe, cajas: cajas, total: total, resumen: resumen, norma: norma, buscarPersona: buscarPersona, cuotasDe: cuotasDe, deudasDe: deudasDe, activos: activos,
+    enPalabras: enPalabras, config: config, esSi: esSi, nombreDe: nombreDe, cajas: cajas, total: total, resumen: resumen, norma: norma, buscarPersona: buscarPersona, conciliar: conciliar, dobles: dobles, cuotasDe: cuotasDe, deudasDe: deudasDe, activos: activos,
     repetidas: repetidas, alertas: alertas, recordatorio: recordatorio, publico: publico, comprobante: comprobante, libro: libro};
 })();
 

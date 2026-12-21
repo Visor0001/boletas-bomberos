@@ -16,19 +16,20 @@ var Detectar = (function () {
 
   // ---------- Clasificación por el texto del detalle ----------
   var E = [[/comision(es)? (transf|mant)|mantencion (plan |de )?(cta|cuenta)/, 'comisiones'], [/\bdev(olucion)?\b.*\b(cby|cuerpo)\b|prestamo.*(cuerpo|cby)|^guardia \d/, 'prestamos-cby'], [/microondas|lavadora|cobertor|premio/, 'premios'],
-    [/talonario|entradas|cartones|timbre/, 'imprenta'], [/combustible|petroleo|bencina|kerosene|tramite|traslado|estacionamiento|(entrega|retiro) dinero/, 'combustible'], [/\bgas\b/, 'gas'],
-    [/cena aniversario|navid|(arreglo|ramo) floral|flores|cumplean|bombones|vasos|coctel|placa|romeria|regalo|marcos diploma|dulces|tazones|carro nav|camaraderia|aniversario|comision (brisca|asado)|dia del nino|asado|8m|pascua|\bdj\b/, 'celebraciones'],
-    [/aseo|limpieza|cloro|\bcera|detergente|bolsa|papeleria|despensa/, 'supermercado'], [/bebida|bebestible|cachantun|cerveza|hidratacion/, 'bebidas'], [/alimentacion|colacion|colcacion|comida|almuerzo|cena|galleta|cafe|comestible|compartir|insumos almuerzo/, 'alimentacion'],
-    [/\b(bx|b|r|s|j|k|h) ?\d\b|vulcaniz|neumatico|cubicacion|eyector|bocina/, 'material-mayor'], [/manguera|motosierra|guante|extintor|grifo|storz|pilas|\be ?r ?a\b|plataforma de rescate|ventilador|cunas|atomizador|aceite hidraulico|velcro|electrodo|motobomba/, 'material-menor'], [/polero|polera|traje|uniforme/, 'vestuario'],
-    [/oficina|libreria|opalina|sobres|multifuncional|encomienda|envio|publicidad|copia llave/, 'oficina'], [/cuartel|cerradura|techumbre|vidrio|aire acondicionado|ferreteria|lavaplatos|flexible|teflon|cortina|electric|mueble|caja fuerte|candado|mochila tesoreria|broca|maquinas|casillero|tubos? led|porton|refrigerador|living|bodega|\bac\b/, 'cuartel'],
+    [/talonario|entradas|cartones|timbre/, 'imprenta'], [/combustible|petroleo|bencina|kerosene|tramite|reunion peaje|traslado|estacionamiento|(entrega|retiro) dinero/, 'combustible'], [/\bgas\b/, 'gas'],
+    [/paseo|obsequio|romeria|cena aniversario|navid|(arreglo|ramo) floral|flores|cumplean|bombones|vasos|coctel|placa|romeria|regalo|marcos diploma|dulces|tazones|carro nav|camaraderia|aniversario|comision (brisca|asado)|dia del nino|asado|8m|pascua|\bdj\b/, 'celebraciones'],
+    [/\baseo|limpieza|cloro|\bcera|detergente|bolsa|papeleria|despensa|desechable/, 'supermercado'], [/\baguas?\b|bebida|bebestible|cachantun|cerveza|hidratacion/, 'bebidas'], [/alimentacion|colacion|colcacion|comida|almuerzo|cena|galleta|cafe|comestible|compartir|insumos almuerzo|\bcarne|longaniza|\bpan\b|queso|tomate|torta|viand?esa|vianesa|desayuno|^compras$/, 'alimentacion'],
+    [/\b(bx|b|r|s|j|k|h) ?\d\b|vulcaniz|neumatico|cubicacion|eyector|bocina/, 'material-mayor'], [/manguera|motosierra|guante|extintor|grifo|storz|pilas|\be ?r ?a\b|plataforma de rescate|ventilador|cunas|atomizador|aceite hidraulico|velcro|electrodo|motobomba|cascos|rotulado/, 'material-menor'], [/polero|polera|traje|uniforme/, 'vestuario'],
+    [/diploma|oficina|libreria|opalina|sobres|multifuncional|encomienda|envio|publicidad|copia llave/, 'oficina'], [/cuartel|cerradura|techumbre|vidrio|aire acondicionado|ferreteria|lavaplatos|flexible|teflon|cortina|electric|mueble|caja fuerte|candado|mochila tesoreria|broca|tornillo|maquinas|casillero|tubos? led|porton|refrigerador|living|bodega|\bac\b/, 'cuartel'],
     [/guardia/, 'guardias'], [/arriendo/, 'servicios']];
-  var I = [[/cuotas? social|\bc s vol/, 'cuotas'], [/devolucion.*(cby|cuerpo)|aporte cby/, 'devolucion-cby'], [/bonos? de cooper|talonario/, 'bonos'], [/\bcena/, 'cenas'], [/bingo/, 'bingo'], [/essbio/, 'essbio'], [/peaje/, 'peaje'], [/soap/, 'soap'], [/banos? public/, 'banos'],
+  var I = [[/cuotas? social|\bc s vol/, 'cuotas'], [/devolucion.*(cby|cuerpo|guardia preventiva)|aporte cby/, 'devolucion-cby'], [/reintegr/, 'otros-ingresos'], [/cerveza|bebida/, 'barra'], [/bonos? de cooper|talonario/, 'bonos'], [/\bcena/, 'cenas'], [/bingo/, 'bingo'], [/essbio/, 'essbio'], [/pe[aj]+e\b/, 'peaje'], [/soap/, 'soap'], [/banos? public/, 'banos'],
     [/poleron/, 'poleron'], [/\bepp\b|mochila|botas|guante|polera|jockey|souvenir/, 'epp'], [/alcancia|tarro|campana|aporte|donacion/, 'campanas']];
   function clasificar(tipo, detalle) { var t = norma(detalle), h = (tipo === 'Egreso' ? E : I).filter(function (r) { return r[0].test(t); })[0]; return h ? h[1] : tipo === 'Egreso' ? 'otros-egresos' : 'otros-ingresos'; }
   /** Actividad a la que pertenece un movimiento, para ver el resultado de cada una. */
   function actividad(detalle, anio) {
-    var t = norma(detalle), y = (/(20\d\d)/.exec(t) || [])[1] || anio;
-    return /bingo/.test(t) ? 'Bingo ' + y : /cena aniversario/.test(t) ? 'Cena aniversario ' + y : /bonos? de cooper|talonario/.test(t) ? 'Bono de Cooperación ' + y : /polero/.test(t) ? 'Polerón ' + y : /peaje/.test(t) ? 'Peaje ' + y : /banos/.test(t) ? 'Baños públicos ' + y : /navid/.test(t) ? 'Navidad ' + y : '';
+    // «Reunión (Peaje)» es un gasto de viaje, no la campaña del peaje.
+    var t = norma(detalle).replace(/^reunion peaje$/, ''), y = (/(20\d\d)/.exec(t) || [])[1] || anio;
+    return /bingo/.test(t) ? 'Bingo ' + y : /cena aniversario/.test(t) ? 'Cena aniversario ' + y : /bonos? de cooper|talonario/.test(t) ? 'Bono de Cooperación ' + y : /polero/.test(t) ? 'Polerón ' + y : /pe[aj]+e\b/.test(t) ? 'Peaje ' + y : /banos/.test(t) ? 'Baños públicos ' + y : /navid/.test(t) ? 'Navidad ' + y : '';
   }
   /** Quita del detalle todo lo que no sea el nombre: «Cuotas sociales Vol. Nora S. Ene-25 a Dic-25» → «Nora S.» */
   function nombreEn(d) {
@@ -54,12 +55,13 @@ var Detectar = (function () {
       if (/^total ingresos/.test(ini)) { d.totales.Ingreso = v || 0; break; }
       if (/^observaciones/.test(ini)) { var o = txt(f.join(' ')).replace(/^observaciones\s*:?\s*/i, ''); if (o) d.obs = txt(d.obs + ' ' + o); continue; }
       var det = txt(f[c.detalle]), rinde = txt(f[c.rinde]), fe = Importar.fecha(f[c.fecha]);
-      if (!v) { if (det) sinMonto.push(det); continue; }
+      if (!v) { if (det && !/^detalle$/i.test(det)) sinMonto.push(det); continue; }
       if (!det) { sinDetalle++; det = 'Sin detalle en la planilla'; }
       var m = {n: i + 1, tipo: tipo, monto: Math.abs(v), detalle: det, persona: rinde, autoriza: txt(f[c.autoriza]), concepto: clasificar(tipo, det), actividad: actividad(det, ym.slice(0, 4)), fecha: fe || finDeMes(ym), nota: ''};
       // El movimiento se contabiliza en el mes de la rendición, para que cada mes cuadre con su planilla.
       if (fe && fe.slice(0, 7) !== ym) { m.nota = 'Fecha en la planilla: ' + N.fechaTexto(fe); m.fecha = fe < ym ? ym + '-01' : finDeMes(ym); movidas++; }
-      if (tipo === 'Ingreso') { m.nombre = nombreEn(det); if (m.concepto === 'cuotas') m.meses = Importar.meses(det, ym.slice(0, 4)); if (/essbio/.test(norma(det)) && m.concepto === 'devolucion-cby') d.avisos.push('«' + det + '» mezcla dos conceptos. Quedó completo como devolución del Cuerpo.'); }
+      // «Pago Polerón» sin nombre: quien rinde es quien paga. En bonos o bingo no, porque ahí rinde quien junta el dinero.
+      if (tipo === 'Ingreso') { m.nombre = nombreEn(det); if (!/\bvol/i.test(det) && (m.concepto === 'poleron' || m.concepto === 'cenas')) m.nombre = rinde; if (m.concepto === 'cuotas') m.meses = Importar.meses(det, ym.slice(0, 4)); if (/essbio/.test(norma(det)) && m.concepto === 'devolucion-cby') d.avisos.push('«' + det + '» mezcla dos conceptos. Quedó completo como devolución del Cuerpo.'); }
       d.filas.push(m);
     }
     ['Egreso', 'Ingreso'].forEach(function (t) { var s = suma(d.filas.filter(function (m) { return m.tipo === t; }), function (m) { return m.monto; }); if (d.totales[t] === undefined) d.avisos.push('No encontré el total de ' + t.toLowerCase() + 's para comparar.'); else if (s !== d.totales[t]) { d.descuadre = true; d.avisos.push('Los ' + t.toLowerCase() + 's suman ' + N.pesos(s) + ', pero la planilla dice ' + N.pesos(d.totales[t]) + '.'); } });

@@ -149,3 +149,26 @@ test('registrar persona: datos, meses ya pagados y validaciones', () => {
   const t = montar(), tk = t.token(), f = x => ({op: 'ficha', token: tk, tabla: 'Voluntarios', ficha: {nombre: 'Nueva Persona', cargo: 'Voluntaria', telefono: '+56 9 1234 5678', desde: '2026-01', pagadoHasta: '2026-10', cuota: '', activo: 'Sí', ...x}});
   t.mal(f({telefono: '12'}), /teléfono/); t.mal(f({hasta: '2025-01'}), /último mes/); t.ok(f()); t.mal(f(), /Ya existe/); assert.deepEqual(N.cuotasDe(t.datos.Voluntarios.at(-1), t.datos, HOY).atrasados, ['2026-11']);
 });
+test('compara la lista de pagos con las cajas, suma a quien no figura y avisa ingresos dobles', () => {
+  const m = (id, fecha, voluntario, concepto, monto, x) => ({id, fecha, tipo: 'Ingreso', estado: 'Aprobado', actividad: concepto === 'cuotas' ? '' : 'cena', concepto, voluntario, persona: voluntario, monto, cobro: '', meses: '', detalle: '', ...x});
+  const e = {...montar().datos, Cobros: [{id: 'c1', actividad: 'cena', voluntario: 'v1', monto: 20000, abonado: 20000, estado: 'Vigente'}], Movimientos: [m('1', '2026-06-01', 'v2', 'cenas', 5000)]};
+  let c = N.conciliar('cena', e); assert.deepEqual([c.lista, c.cajas, c.sumaFuera, c.falta, Object.keys(c.fuera)], [20000, 5000, 5000, 20000, ['v2']]);
+  assert.ok(N.alertas(e, HOY).some(a => /Cena 2026: la lista supera/.test(a.titulo))); e.Movimientos.push(m('2', '2026-06-02', 'v1', 'cenas', 20000)); assert.equal(N.conciliar('cena', e).falta, 0);
+  e.Movimientos.push(m('3', '2026-06-20', 'v2', 'cenas', 5000)); assert.equal(N.dobles(e).length, 1); e.Movimientos[2].fecha = '2026-09-20'; assert.equal(N.dobles(e).length, 0);
+  e.Movimientos.push(m('4', '2026-06-01', 'v2', 'cuotas', 5000, {meses: '2026-05'}), m('5', '2026-06-03', 'v2', 'cuotas', 5000, {meses: '2026-06'})); assert.equal(N.dobles(e).length, 0, 'dos meses distintos no son un ingreso doble');
+});
+test('avisa si la lista del Cuerpo quedó atrasada respecto de las cajas', () => {
+  const e = {...montar().datos, Cuerpo: [{id: 'b', fecha: '2026-03-01', monto: 9000, estado: 'Por cobrar'}], Movimientos: []}; assert.equal(N.cuerpoDesde(e).texto, '');
+  e.Movimientos.push({id: '1', fecha: '2026-04-01', tipo: 'Egreso', estado: 'Aprobado', concepto: 'prestamos-cby', monto: 7000}, {id: '2', fecha: '2026-02-01', tipo: 'Egreso', estado: 'Aprobado', concepto: 'prestamos-cby', monto: 100});
+  assert.equal(N.cuerpoDesde(e).gastos, 7000); assert.match(N.alertas(e, HOY).find(a => a.clase === 'cuerpo').detalle, /7\.000 en gastos nuevos/);
+});
+test('datos iniciales nuevos: reemplazan si solo hubo ingresos al panel y preguntan si hubo cambios', () => {
+  const g = {window: globalThis.window, localStorage: globalThis.localStorage}, caja = {}, base = {Config: [], Movimientos: [], Voluntarios: []}, b = a => ({accion: a});
+  globalThis.localStorage = {getItem: k => caja[k] || null, setItem: (k, v) => { caja[k] = v; }, removeItem: k => delete caja[k]};
+  globalThis.window = {DATOS_INICIALES: {...base, version: '2', base: 3, baseAnterior: 2, Bitacora: [b('Entró'), b('Cargó'), b('Cargó')]}}; delete require.cache[require.resolve('../src/demo.js')];
+  const crear = guardado => { caja['tesoreria-real-1'] = JSON.stringify(guardado); return require('../src/demo.js').crear(); }, ver = d => JSON.parse(d.respaldo()).version;
+  try {
+    let d = crear({...base, Bitacora: [b('Entró'), b('Cargó'), b('Entró al modo administrador')]}); assert.equal(d.hayNuevos(), false); assert.equal(ver(d), '2');
+    d = crear({...base, Bitacora: [b('Entró'), b('Cargó'), b('Registró')]}); assert.equal(d.hayNuevos(), true); assert.equal(ver(d), undefined, 'no pisa los cambios'); d.usarNuevos(); assert.equal(ver(d), '2'); assert.equal(d.hayNuevos(), false); assert.match(caja['tesoreria-real-1-anterior'], /Registró/);
+  } finally { Object.assign(globalThis, g); delete require.cache[require.resolve('../src/demo.js')]; }
+});
